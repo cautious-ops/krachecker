@@ -3,7 +3,6 @@ import { Layers, Play, Square, Trash2, FileSpreadsheet, Copy, Check, Upload, Sea
 import { TaxpayerType, BulkItemResult, ApiSettings, CreditsSummary } from '../types';
 import { lookupIdToPin, KraAuthRequiredError, KraPaymentRequiredError } from '../services/kraApi';
 import { exportBulkToCsv } from '../utils/exportUtils';
-import { SAMPLE_KENYAN_IDS } from '../utils/kraMockData';
 
 interface BulkProcessorProps {
   apiSettings: ApiSettings;
@@ -191,10 +190,6 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
     reader.readAsText(file);
   };
 
-  const handleLoadSample = () => {
-    setInputText(SAMPLE_KENYAN_IDS.join('\n'));
-  };
-
   const handleClear = () => {
     setInputText('');
     setResults([]);
@@ -250,15 +245,6 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              id="load-sample-bulk-btn"
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-[#F6821F] border border-orange-200 dark:border-orange-900/40 hover:bg-orange-100 transition-colors cursor-pointer"
-            >
-              Load Sample IDs
-            </button>
-
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}

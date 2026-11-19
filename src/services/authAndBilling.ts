@@ -1,4 +1,11 @@
-import { AuthUser, CreditsSummary, PaymentTransaction, PublicAuthConfig, SiteLicenseRecord } from '../types';
+import {
+  AdminOverviewResponse,
+  AuthUser,
+  CreditsSummary,
+  PaymentTransaction,
+  PublicAuthConfig,
+  SiteLicenseRecord,
+} from '../types';
 
 const SESSION_TOKEN_KEY = 'kra_checker_session_token';
 
@@ -32,7 +39,12 @@ export async function fetchPublicAuthConfig(): Promise<PublicAuthConfig> {
   const params = new URLSearchParams({
     origin: window.location.origin,
   });
-  const res = await fetch(`/api/auth/config?${params.toString()}`);
+  const res = await fetch(`/api/auth/config?${params.toString()}`, {
+    headers: {
+      ...getAuthHeaders(),
+    },
+    credentials: 'include',
+  });
   if (!res.ok) {
     throw new Error('Failed to load login & billing configuration.');
   }
@@ -207,4 +219,16 @@ export async function fetchPaymentHistory(): Promise<{
     throw new Error('Failed to load payment history.');
   }
   return res.json();
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
+  const res = await fetch('/api/admin/overview', {
+    headers: { ...getAuthHeaders() },
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || 'Failed to load administrator dashboard.');
+  }
+  return data;
 }

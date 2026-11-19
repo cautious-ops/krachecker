@@ -60,6 +60,14 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
 
   const licenseFeeKes = config?.pricing?.siteLicensePriceKes ?? 5000;
 
+  const isRunningInIframe = () => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  };
+
   const handleBuyLicense = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -70,11 +78,31 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
       return;
     }
 
+    const inIframe = isRunningInIframe();
+    const pendingPopup = inIframe
+      ? window.open('about:blank', 'kra_license_paystack_popup', 'width=540,height=720,scrollbars=yes,resizable=yes')
+      : null;
+
     setLoading(true);
     try {
       const res = await initializeSiteLicensePayment(cleanEmail, targetDomain.trim() || 'custom-domain');
+      if (inIframe) {
+        setPendingTx({
+          reference: res.reference,
+          authorization_url: res.authorization_url,
+          amountKes: res.amountKes,
+        });
+        if (pendingPopup && !pendingPopup.closed) {
+          pendingPopup.location.href = res.authorization_url;
+          pendingPopup.focus();
+        }
+        setLoading(false);
+        return;
+      }
+
       window.location.assign(res.authorization_url);
     } catch (err: any) {
+      if (pendingPopup && !pendingPopup.closed) pendingPopup.close();
       setError(err.message || 'Unable to start Paystack checkout for site license.');
       setLoading(false);
     }
@@ -239,14 +267,15 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
                 Complete payment of <strong>KSh {pendingTx.amountKes.toLocaleString()}</strong> in Paystack to generate your commercial clone license key.
               </p>
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.location.assign(pendingTx.authorization_url)}
+                <a
+                  href={pendingTx.authorization_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Continue to Paystack</span>
-                </button>
+                  <span>Open Paystack</span>
+                </a>
                 <button
                   type="button"
                   onClick={handleManualVerify}

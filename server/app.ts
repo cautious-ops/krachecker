@@ -20,9 +20,11 @@ import {
   markTransactionVerified,
   markTransactionFailed,
   getUserTransactions,
+  getAdminOverviewData,
 } from './store';
 import {
   createSessionToken,
+  verifySessionToken,
   createOAuthStateToken,
   verifyOAuthStateToken,
   extractSessionFromRequest,
@@ -74,7 +76,7 @@ function getAuth0Config() {
   const domain = rawDomain
     .trim()
     .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
+    .replace(/\/.*$/, '');
   const clientId = (
     process.env.AUTH0_CLIENT_ID ||
     process.env.VITE_AUTH0_CLIENT_ID ||
@@ -105,9 +107,33 @@ function getPaystackConfig() {
   };
 }
 
-function getAppDomain(): string {
-  return (process.env.APP_DOMAIN || DEFAULT_KEYS.DOMAIN).trim();
+function normalizeHostDomain(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
 }
+
+function getAppDomain(): string {
+  return normalizeHostDomain(process.env.APP_DOMAIN || DEFAULT_KEYS.DOMAIN) || DEFAULT_KEYS.DOMAIN;
+}
+
+export const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'martin.mbuco@gmail.com')
+  .trim()
+  .toLowerCase();
+
+function isAdminEmail(email?: string | null): boolean {
+  return Boolean(email && email.trim().toLowerCase() === ADMIN_EMAIL);
+}
+
+const TRUSTED_EXACT_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  'krachecker.vercel.app',
+  'krachecker.mwashcyber.co.ke',
+  'mwashcyber.co.ke',
+]);
 
 function resolveBaseOrigin(req: express.Request, candidateOrigin?: unknown): string {
   const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
@@ -126,17 +152,22 @@ function resolveBaseOrigin(req: express.Request, candidateOrigin?: unknown): str
     }
   }
 
-  const appDomain = getAppDomain().toLowerCase();
+  const appDomain = getAppDomain();
 
-  if (typeof candidateOrigin === 'string' && candidateOrigin.startsWith('http')) {
+  const originCandidate =
+    (typeof candidateOrigin === 'string' && candidateOrigin.startsWith('http') && candidateOrigin) ||
+    (typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http') && req.headers.origin) ||
+    '';
+
+  if (originCandidate) {
     try {
-      const parsed = new URL(candidateOrigin);
+      const parsed = new URL(originCandidate);
       const host = parsed.hostname.toLowerCase();
       if (
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
+        TRUSTED_EXACT_HOSTS.has(host) ||
         host.endsWith('.run.app') ||
         host.endsWith('.vercel.app') ||
+        host.endsWith('.mwashcyber.co.ke') ||
         host === appDomain ||
         host.endsWith(`.${appDomain}`) ||
         (reqHostNoPort && host === reqHostNoPort) ||
@@ -158,7 +189,7 @@ function resolveBaseOrigin(req: express.Request, candidateOrigin?: unknown): str
   }
 
   if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}`;
+    return `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
   }
 
   return DEFAULT_KEYS.APP_URL;
@@ -321,29 +352,33 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Public configuration status (never exposes secrets)
+// Public configuration status (never exposes secrets; setup diagnostics gated to admin)
 app.get('/api/auth/config', (req, res) => {
   const auth0 = getAuth0Config();
   const paystack = getPaystackConfig();
   const kraId = getKraCredentials('id');
   const kraPin = getKraCredentials('pin');
   const baseOrigin = resolveBaseOrigin(req, req.query.origin);
+  const session = extractSessionFromRequest(req);
+  const isAdmin = isAdminEmail(session?.email);
 
   res.json({
     auth0Configured: auth0.configured,
-    auth0Domain: auth0.domain || null,
+    auth0Domain: isAdmin ? auth0.domain || null : null,
     paystackConfigured: paystack.configured,
     paystackPublicKey: paystack.publicKey || null,
-    callbackUrl: `${baseOrigin}/auth/callback`,
-    paymentCallbackUrl: `${baseOrigin}/payment/callback`,
-    setupStatus: {
-      auth0Domain: Boolean(auth0.domain),
-      auth0ClientId: Boolean(auth0.clientId),
-      auth0ClientSecret: Boolean(auth0.clientSecret),
-      paystackSecretKey: Boolean(paystack.secretKey),
-      paystackPublicKey: Boolean(paystack.publicKey),
-      kraKeysSaved: Boolean(kraId.key && kraId.secret && kraPin.key && kraPin.secret),
-    },
+    callbackUrl: isAdmin ? `${baseOrigin}/auth/callback` : '',
+    paymentCallbackUrl: isAdmin ? `${baseOrigin}/payment/callback` : '',
+    setupStatus: isAdmin
+      ? {
+          auth0Domain: Boolean(auth0.domain),
+          auth0ClientId: Boolean(auth0.clientId),
+          auth0ClientSecret: Boolean(auth0.clientSecret),
+          paystackSecretKey: Boolean(paystack.secretKey),
+          paystackPublicKey: Boolean(paystack.publicKey),
+          kraKeysSaved: Boolean(kraId.key && kraId.secret && kraPin.key && kraPin.secret),
+        }
+      : undefined,
     pricing: {
       freeAllowance: FREE_CHECKS_ALLOWANCE,
       pricePerCheckKes: PRICE_PER_CHECK_KES,
@@ -386,30 +421,90 @@ app.get('/api/auth/url', (req, res) => {
   return res.json({ url, redirectUri });
 });
 
-// OAuth Callback
+function renderBridgeCallbackHtml(options: {
+  title: string;
+  subtitle: string;
+  isError?: boolean;
+  payload: Record<string, any>;
+  fallbackRedirectUrl: string;
+}) {
+  const safePayloadJson = JSON.stringify(options.payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+  const safeRedirectJson = JSON.stringify(options.fallbackRedirectUrl).replace(/</g, '\\u003c');
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(options.title)} — KRA PIN Checker</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 16px; }
+      .card { max-width: 380px; width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 24px; text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+      .badge { width: 48px; height: 48px; border-radius: 12px; background: ${options.isError ? '#7f1d1d' : '#065f46'}; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; margin-bottom: 12px; }
+      h1 { font-size: 18px; margin: 0 0 8px; }
+      p { font-size: 13px; color: #cbd5e1; margin: 0 0 16px; line-height: 1.5; }
+      a.btn { display: inline-block; padding: 11px 18px; border-radius: 10px; background: #F6821F; color: #fff; text-decoration: none; font-weight: 700; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">${options.isError ? '!' : '✓'}</div>
+      <h1>${escapeHtml(options.title)}</h1>
+      <p>${escapeHtml(options.subtitle)}</p>
+      <a class="btn" href="${escapeHtml(options.fallbackRedirectUrl)}">Return to KRA PIN Checker</a>
+    </div>
+    <script>
+      (function() {
+        var data = ${safePayloadJson};
+        var redirectUrl = ${safeRedirectJson};
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage(data, '*');
+            setTimeout(function() { window.close(); }, 180);
+            return;
+          }
+        } catch (e) {}
+        window.location.replace(redirectUrl);
+      })();
+    </script>
+  </body>
+</html>`;
+}
+
+// OAuth Callback (Supports BOTH Popup/WebView postMessage AND top-level redirect)
 const handleAuthCallback: express.RequestHandler = async (req, res) => {
   const { code, state, error, error_description } = req.query as Record<string, string | undefined>;
 
-  const redirectWithAuthError = (message: string) => {
-    return res.redirect(`/?auth_error=${encodeURIComponent(message)}`);
+  const respondAuthError = (message: string) => {
+    const html = renderBridgeCallbackHtml({
+      title: 'Login Could Not Complete',
+      subtitle: message,
+      isError: true,
+      payload: { type: 'KRA_AUTH_ERROR', error: message },
+      fallbackRedirectUrl: `/?auth_error=${encodeURIComponent(message)}`,
+    });
+    return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
   };
 
   if (error) {
-    return redirectWithAuthError(error_description || error || 'Login was cancelled.');
+    return respondAuthError(error_description || error || 'Login was cancelled.');
   }
 
   if (!code || !state) {
-    return redirectWithAuthError('Missing authorization code or state parameter.');
+    return respondAuthError('Missing authorization code or state parameter.');
   }
 
   const verifiedState = verifyOAuthStateToken(state);
   if (!verifiedState) {
-    return redirectWithAuthError('Invalid or expired login state. Please try logging in again.');
+    return respondAuthError('Invalid or expired login state. Please try logging in again.');
   }
 
   const auth0 = getAuth0Config();
   if (!auth0.configured) {
-    return redirectWithAuthError('Login service is not configured on the server.');
+    return respondAuthError('Login service is not configured on the server.');
   }
 
   try {
@@ -423,11 +518,12 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
         code,
         redirect_uri: verifiedState.redirectUri,
       }),
+      signal: AbortSignal.timeout(15000),
     });
 
     const tokenData: any = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !tokenData.access_token) {
-      return redirectWithAuthError(
+      return respondAuthError(
         tokenData.error_description || tokenData.error || 'Failed to exchange authorization code.'
       );
     }
@@ -437,6 +533,7 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     try {
       const userInfoRes = await fetch(`https://${auth0.domain}/userinfo`, {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        signal: AbortSignal.timeout(10000),
       });
       if (userInfoRes.ok) {
         profile = (await userInfoRes.json()) as Record<string, any>;
@@ -450,7 +547,7 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     }
 
     if (!profile || !profile.sub) {
-      return redirectWithAuthError('Could not retrieve user profile from login provider.');
+      return respondAuthError('Could not retrieve user profile from login provider.');
     }
 
     const email = profile.email || `${profile.sub.replace(/[^a-zA-Z0-9]/g, '_')}@user.local`;
@@ -464,10 +561,31 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     const sessionToken = issueUserSessionToken(user);
     setSessionCookie(res, sessionToken);
 
-    return res.redirect(`/?auth_status=success#auth_token=${encodeURIComponent(sessionToken)}`);
+    const safeUser = {
+      sub: user.sub,
+      email: user.email,
+      name: user.name,
+      picture: user.picture,
+      isGuest: Boolean(user.isGuest),
+      isAdmin: isAdminEmail(user.email),
+    };
+
+    const html = renderBridgeCallbackHtml({
+      title: 'Login Successful',
+      subtitle: 'Your account has been verified. Returning you to KRA PIN Checker...',
+      payload: {
+        type: 'KRA_AUTH_SUCCESS',
+        token: sessionToken,
+        user: safeUser,
+        credits: getUserCreditsSummary(user),
+      },
+      fallbackRedirectUrl: `/?auth_status=success#auth_token=${encodeURIComponent(sessionToken)}`,
+    });
+
+    return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
   } catch (err: any) {
     console.error('[Login Callback Error]', err);
-    return redirectWithAuthError(err.message || 'Unexpected error during login.');
+    return respondAuthError(err.message || 'Unexpected error during login.');
   }
 };
 
@@ -493,9 +611,43 @@ app.get('/api/auth/me', (req, res) => {
       name: user.name,
       picture: user.picture,
       isGuest: Boolean(user.isGuest),
+      isAdmin: isAdminEmail(user.email),
     },
     credits: getUserCreditsSummary(user),
     transactions: getUserTransactions(user.sub),
+  });
+});
+
+// Admin Overview (Strictly restricted to ADMIN_EMAIL: martin.mbuco@gmail.com)
+app.get('/api/admin/overview', (req, res) => {
+  const user = requireAuthenticatedUser(req, res);
+  if (!user) return;
+
+  if (!isAdminEmail(user.email)) {
+    return res.status(403).json({
+      error: 'FORBIDDEN',
+      message: 'Administrator access is restricted.',
+    });
+  }
+
+  const auth0 = getAuth0Config();
+  const paystack = getPaystackConfig();
+  const kraId = getKraCredentials('id');
+  const kraPin = getKraCredentials('pin');
+
+  return res.json({
+    adminEmail: ADMIN_EMAIL,
+    domain: getAppDomain(),
+    runtime: process.env.VERCEL ? 'vercel-serverless' : 'node',
+    setupStatus: {
+      auth0Domain: Boolean(auth0.domain),
+      auth0ClientId: Boolean(auth0.clientId),
+      auth0ClientSecret: Boolean(auth0.clientSecret),
+      paystackSecretKey: Boolean(paystack.secretKey),
+      paystackPublicKey: Boolean(paystack.publicKey),
+      kraKeysSaved: Boolean(kraId.key && kraId.secret && kraPin.key && kraPin.secret),
+    },
+    overview: getAdminOverviewData(),
   });
 });
 
@@ -561,6 +713,15 @@ async function verifyPaystackReference(reference: string, sessionUserSub?: strin
   }
 
   const resolvedUserSub = existingTx?.userSub || metadata.userSub || sessionUserSub;
+
+  // Stateless serverless recovery: if cold-started Vercel Lambda or cookie-less popup lacks local user record,
+  // hydrate user state from signed Paystack metadata snapshot before applying purchased credits.
+  if (typeof metadata.userSnapshot === 'string' && metadata.userSnapshot) {
+    const snapSession = verifySessionToken(metadata.userSnapshot);
+    if (snapSession) {
+      hydrateUserFromSession(snapSession);
+    }
+  }
 
   const result = markTransactionVerified(reference, {
     userSub: resolvedUserSub,
@@ -649,6 +810,7 @@ app.post('/api/payments/paystack/initialize', async (req, res) => {
           userName: user.name,
           isGuest: Boolean(user.isGuest),
           checksCount,
+          userSnapshot: issueUserSessionToken(user),
           product: `KRA PIN Checker — ${checksCount} Check(s)`,
         },
       }),
@@ -775,21 +937,29 @@ app.post('/api/payments/paystack/initialize-license', async (req, res) => {
   }
 });
 
-// Paystack same-page redirect callback handler
+// Paystack callback handler (Supports BOTH Popup/WebView postMessage AND top-level redirect)
 const handlePaystackCallback: express.RequestHandler = async (req, res) => {
   const reference = (req.query.reference || req.query.trxref) as string | undefined;
 
-  const redirectPaymentError = (message: string, ref?: string) => {
+  const respondPaymentError = (message: string, ref?: string) => {
     const params = new URLSearchParams({
       payment_status: 'error',
       payment_error: message,
     });
     if (ref) params.set('reference', ref);
-    return res.redirect(`/?${params.toString()}`);
+
+    const html = renderBridgeCallbackHtml({
+      title: 'Payment Not Completed',
+      subtitle: message,
+      isError: true,
+      payload: { type: 'KRA_PAYMENT_ERROR', error: message, reference: ref },
+      fallbackRedirectUrl: `/?${params.toString()}`,
+    });
+    return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
   };
 
   if (!reference) {
-    return redirectPaymentError('Missing Paystack transaction reference.');
+    return respondPaymentError('Missing Paystack transaction reference.');
   }
 
   try {
@@ -798,7 +968,7 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
 
     const verification = await verifyPaystackReference(reference, session?.sub);
     if (!verification.paid) {
-      return redirectPaymentError(verification.gatewayResponse || 'Payment was not completed.', reference);
+      return respondPaymentError(verification.gatewayResponse || 'Payment was not completed.', reference);
     }
 
     if (verification.sessionToken) {
@@ -806,11 +976,12 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
     }
 
     const purchaseType = verification.transaction?.purchaseType || 'checks';
+    const checksAdded = verification.transaction?.checksCount || 0;
     const params = new URLSearchParams({
       payment_status: 'success',
       purchase_type: purchaseType,
       reference,
-      checks_added: String(verification.transaction?.checksCount || 0),
+      checks_added: String(checksAdded),
     });
     if (verification.license?.licenseKey) {
       params.set('license_key', verification.license.licenseKey);
@@ -820,9 +991,39 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
       ? `#auth_token=${encodeURIComponent(verification.sessionToken)}`
       : '';
 
-    return res.redirect(`/?${params.toString()}${hash}`);
+    const safeUser = verification.user
+      ? {
+          sub: verification.user.sub,
+          email: verification.user.email,
+          name: verification.user.name,
+          picture: verification.user.picture,
+          isGuest: Boolean(verification.user.isGuest),
+          isAdmin: isAdminEmail(verification.user.email),
+        }
+      : null;
+
+    const html = renderBridgeCallbackHtml({
+      title: 'Payment Confirmed',
+      subtitle:
+        purchaseType === 'site_license'
+          ? 'Your site clone license is ready!'
+          : `+${checksAdded} check(s) credited to your account.`,
+      payload: {
+        type: 'KRA_PAYMENT_SUCCESS',
+        purchaseType,
+        checksAdded,
+        reference,
+        token: verification.sessionToken || null,
+        user: safeUser,
+        credits: verification.credits || null,
+        license: verification.license || null,
+      },
+      fallbackRedirectUrl: `/?${params.toString()}${hash}`,
+    });
+
+    return res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
   } catch (err: any) {
-    return redirectPaymentError(err.message || 'Unable to verify Paystack transaction.', reference);
+    return respondPaymentError(err.message || 'Unable to verify Paystack transaction.', reference);
   }
 };
 
@@ -875,6 +1076,7 @@ app.post('/api/payments/paystack/verify', async (req, res) => {
             name: verification.user.name,
             picture: verification.user.picture,
             isGuest: Boolean(verification.user.isGuest),
+            isAdmin: isAdminEmail(verification.user.email),
           }
         : null,
       credits: verification.credits,
@@ -1154,6 +1356,21 @@ app.post('/api/kra/pin-verify', async (req, res) => {
     console.error('PIN Verify Error:', err.message);
     return res.status(502).json({ error: err.message || 'Error communicating with KRA server' });
   }
+});
+
+// Return clean JSON 404 for unknown API endpoints instead of HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'NOT_FOUND', message: 'API endpoint not found.' });
+});
+
+// Global JSON error guard for Express routes (prevents HTML 500 crashes on Vercel)
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[Server Error]', req.path, err);
+  if (res.headersSent) return;
+  res.status(err?.status || 500).json({
+    error: 'INTERNAL_ERROR',
+    message: err?.message || 'Unexpected server error.',
+  });
 });
 
 export default app;

@@ -1,18 +1,22 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { CheckCircle2, AlertCircle, PackageCheck, Settings, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { Header } from './components/Header';
 import { CreditsBanner } from './components/CreditsBanner';
+import { InstallAppBanner } from './components/InstallAppBanner';
 import { TabNavigation, ActiveTab } from './components/TabNavigation';
 import { IdToPinChecker } from './components/IdToPinChecker';
 import { PinVerifier } from './components/PinVerifier';
 import { BulkProcessor } from './components/BulkProcessor';
+import { KraServicesShowcase } from './components/KraServicesShowcase';
 import { ActivityHistory } from './components/ActivityHistory';
+import { AdminDashboard } from './components/AdminDashboard';
 import { ApiDocsAndSettingsModal } from './components/ApiDocsAndSettingsModal';
 import { Auth0Modal } from './components/Auth0Modal';
 import { PaystackModal } from './components/PaystackModal';
 import { CloneLicenseModal } from './components/CloneLicenseModal';
 import { SeoFooter } from './components/SeoFooter';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { BrandWatermark } from './components/BrandWatermark';
 import { ApiSettings, ActivityCheckLog, AuthUser, CreditsSummary, PublicAuthConfig, SiteLicenseRecord } from './types';
 import { getStoredApiSettings } from './services/kraApi';
 import {
@@ -38,7 +42,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [bulkCount, setBulkCount] = useState<number>(0);
 
-  // Auth0 & Paystack Credits + Clone License state
+  // Auth & Paystack Credits + Clone License state
   const [authConfig, setAuthConfig] = useState<PublicAuthConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [credits, setCredits] = useState<CreditsSummary | null>(null);
@@ -62,6 +66,15 @@ export default function App() {
     }
     return [];
   });
+
+  const isAdmin = Boolean(user?.isAdmin);
+
+  // Ensure non-admins cannot remain on the admin tab
+  useEffect(() => {
+    if (!isAdmin && activeTab === 'admin') {
+      setActiveTab('id-lookup');
+    }
+  }, [isAdmin, activeTab]);
 
   // Load Auth / Paystack config and current user session
   const refreshSession = useCallback(async () => {
@@ -149,6 +162,77 @@ export default function App() {
     void refreshSession();
   }, [refreshSession]);
 
+  // Listen for popup / WebView postMessage completions from /auth/callback and /payment/callback
+  useEffect(() => {
+    const isTrustedOrigin = (origin: string) => {
+      if (!origin) return false;
+      if (origin === window.location.origin) return true;
+      try {
+        const host = new URL(origin).hostname.toLowerCase();
+        return (
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host.endsWith('.run.app') ||
+          host.endsWith('.vercel.app') ||
+          host.endsWith('.mwashcyber.co.ke') ||
+          host === 'mwashcyber.co.ke'
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (!isTrustedOrigin(event.origin)) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'KRA_AUTH_SUCCESS') {
+        if (data.token) {
+          setStoredSessionToken(data.token);
+        }
+        if (data.user) setUser(data.user);
+        if (data.credits) setCredits(data.credits);
+        setAuthError(null);
+        setIsAuthModalOpen(false);
+        setRedirectNotice({
+          type: 'success',
+          message: 'Logged in! Your account checks are ready.',
+        });
+        void refreshSession();
+      } else if (data.type === 'KRA_AUTH_ERROR') {
+        setAuthError(data.error || 'Login was not completed.');
+        setIsAuthModalOpen(true);
+      } else if (data.type === 'KRA_PAYMENT_SUCCESS') {
+        if (data.token) {
+          setStoredSessionToken(data.token);
+        }
+        if (data.user) setUser(data.user);
+        if (data.credits) setCredits(data.credits);
+
+        if (data.purchaseType === 'site_license' && data.license) {
+          setReturnedLicense(data.license);
+          setIsCloneModalOpen(true);
+        } else {
+          setIsPaystackModalOpen(false);
+          setRedirectNotice({
+            type: 'success',
+            message: `Payment confirmed! +${data.checksAdded || '1'} check(s) credited to your account.`,
+          });
+        }
+        void refreshSession();
+      } else if (data.type === 'KRA_PAYMENT_ERROR') {
+        setRedirectNotice({
+          type: 'error',
+          message: data.error || 'Payment was not completed.',
+        });
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [refreshSession]);
+
   // Dark mode effect
   useEffect(() => {
     if (darkMode) {
@@ -231,16 +315,18 @@ export default function App() {
 
   const pricePerCheck = authConfig?.pricing?.pricePerCheckKes ?? 10;
   const licensePrice = authConfig?.pricing?.siteLicensePriceKes ?? 5000;
-  const setup = authConfig?.setupStatus;
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-hidden">
-      <div className="max-w-4xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 md:py-8 pb-24 md:pb-8">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-hidden relative">
+      <BrandWatermark variant="page" />
+      <div className="relative z-10 max-w-4xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 md:py-8 pb-24 md:pb-8">
         {/* Top Header */}
         <Header
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode(!darkMode)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={() => {
+            if (isAdmin) setIsSettingsOpen(true);
+          }}
           apiSettings={apiSettings}
           user={user}
           credits={credits}
@@ -277,6 +363,9 @@ export default function App() {
           </div>
         )}
 
+        {/* Clear Install App Invitation & Instructions */}
+        <InstallAppBanner />
+
         {/* Login & Credits Status Strip */}
         <CreditsBanner
           user={user}
@@ -291,10 +380,11 @@ export default function App() {
           activeTab={activeTab}
           onChangeTab={setActiveTab}
           bulkCount={bulkCount}
+          isAdmin={isAdmin}
         />
 
         {/* Main Workspace Area */}
-        <main className="transition-all duration-150">
+        <main className="space-y-6 transition-all duration-150">
           {activeTab === 'id-lookup' && (
             <IdToPinChecker
               apiSettings={apiSettings}
@@ -329,6 +419,8 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'services' && <KraServicesShowcase />}
+
           {activeTab === 'history' && (
             <ActivityHistory
               logs={logs}
@@ -336,86 +428,20 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'docs' && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border border-slate-200 dark:border-slate-800 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                    KRA PIN Checker — Initial Setup &amp; Cloning
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Configure your Login &amp; Paystack Vercel environment variables, or purchase a commercial license to clone this site.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => setIsSettingsOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Settings className="w-3.5 h-3.5 text-[#F6821F]" />
-                    <span>Initial Setup Checklist</span>
-                  </button>
-                  <button
-                    onClick={() => setIsCloneModalOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
-                  >
-                    <PackageCheck className="w-3.5 h-3.5" />
-                    <span>Clone Site (KSh {licensePrice.toLocaleString()})</span>
-                  </button>
-                </div>
-              </div>
+          {activeTab === 'admin' && isAdmin && (
+            <AdminDashboard
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenClone={() => setIsCloneModalOpen(true)}
+              licensePriceKes={licensePrice}
+            />
+          )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2">
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                    1. Login &amp; Paystack Keys Status
-                  </h3>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span>Login Keys (AUTH0_DOMAIN / ID / SECRET)</span>
-                      {setup?.auth0Domain && setup?.auth0ClientId && setup?.auth0ClientSecret ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Ready
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
-                          <AlertCircle className="w-3.5 h-3.5" /> Add in Env
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>Paystack Key (PAYSTACK_SECRET_KEY)</span>
-                      {setup?.paystackSecretKey ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Ready
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
-                          <AlertCircle className="w-3.5 h-3.5" /> Add in Env
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span>KRA Gateway Credentials</span>
-                      <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Saved
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2">
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                    2. Pricing &amp; Clone Licensing
-                  </h3>
-                  <ul className="space-y-1 text-slate-600 dark:text-slate-300">
-                    <li>• User Login: <strong>10 Free Checks</strong> per account</li>
-                    <li>• Paid Check: <strong>KSh {pricePerCheck} per check</strong> (with or without login)</li>
-                    <li>• Site Clone License: <strong>KSh {licensePrice.toLocaleString()}</strong> one-time via Paystack</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
+          {/* Featured KRA Services Strip on primary checker tabs */}
+          {activeTab !== 'services' && activeTab !== 'admin' && (
+            <KraServicesShowcase
+              compact
+              onViewAll={() => setActiveTab('services')}
+            />
           )}
         </main>
 
@@ -425,7 +451,7 @@ export default function App() {
           siteLicensePriceKes={licensePrice}
         />
 
-        {/* Auth0 Login Modal */}
+        {/* Login Modal */}
         <Auth0Modal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
@@ -455,14 +481,16 @@ export default function App() {
           initialLicense={returnedLicense}
         />
 
-        {/* Initial Setup & Gateway Preferences Modal */}
-        <ApiDocsAndSettingsModal
-          isOpen={isSettingsOpen}
-          onClose={() => setIsSettingsOpen(false)}
-          apiSettings={apiSettings}
-          authConfig={authConfig}
-          onUpdateSettings={setApiSettings}
-        />
+        {/* Admin-Only Initial Setup & Gateway Preferences Modal */}
+        {isAdmin && (
+          <ApiDocsAndSettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            apiSettings={apiSettings}
+            authConfig={authConfig}
+            onUpdateSettings={setApiSettings}
+          />
+        )}
 
         <OfflineIndicator />
       </div>

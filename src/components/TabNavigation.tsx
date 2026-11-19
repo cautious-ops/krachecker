@@ -1,20 +1,22 @@
 import React from 'react';
-import { CreditCard, CheckCircle, Layers, History, Code2 } from 'lucide-react';
+import { CreditCard, CheckCircle, Layers, History, Briefcase, ShieldCheck } from 'lucide-react';
 
-export type ActiveTab = 'id-lookup' | 'pin-verify' | 'bulk' | 'history' | 'docs';
+export type ActiveTab = 'id-lookup' | 'pin-verify' | 'bulk' | 'services' | 'history' | 'admin';
 
 interface TabNavigationProps {
   activeTab: ActiveTab;
   onChangeTab: (tab: ActiveTab) => void;
   bulkCount?: number;
+  isAdmin?: boolean;
 }
 
 export const TabNavigation: React.FC<TabNavigationProps> = ({
   activeTab,
   onChangeTab,
   bulkCount = 0,
+  isAdmin = false,
 }) => {
-  const tabs = [
+  const baseTabs = [
     {
       id: 'id-lookup' as ActiveTab,
       label: 'ID to PIN',
@@ -37,20 +39,33 @@ export const TabNavigation: React.FC<TabNavigationProps> = ({
       badge: bulkCount > 0 ? `${bulkCount}` : 'Excel',
     },
     {
+      id: 'services' as ActiveTab,
+      label: 'KRA Services',
+      mobileLabel: 'Services',
+      icon: Briefcase,
+      badge: '11',
+    },
+    {
       id: 'history' as ActiveTab,
       label: 'Activity Log',
       mobileLabel: 'History',
       icon: History,
       badge: null,
     },
-    {
-      id: 'docs' as ActiveTab,
-      label: 'API & Setup',
-      mobileLabel: 'Setup',
-      icon: Code2,
-      badge: null,
-    },
   ];
+
+  const tabs = isAdmin
+    ? [
+        ...baseTabs,
+        {
+          id: 'admin' as ActiveTab,
+          label: 'Admin & Setup',
+          mobileLabel: 'Admin',
+          icon: ShieldCheck,
+          badge: null,
+        },
+      ]
+    : baseTabs;
 
   return (
     <>
@@ -96,7 +111,7 @@ export const TabNavigation: React.FC<TabNavigationProps> = ({
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
       >
-        <div className="grid grid-cols-5 h-16">
+        <div className={`grid h-16 ${isAdmin ? 'grid-cols-6' : 'grid-cols-5'}`}>
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

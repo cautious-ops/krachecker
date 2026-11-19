@@ -21,6 +21,7 @@ export interface AuthUser {
   name: string;
   picture?: string;
   isGuest?: boolean;
+  isAdmin?: boolean;
 }
 
 export interface SiteLicenseRecord {
@@ -48,14 +49,58 @@ export interface PaymentTransaction {
   verifiedAt?: string;
 }
 
+export interface AdminUserSummary {
+  sub: string;
+  email: string;
+  name: string;
+  picture?: string;
+  isGuest: boolean;
+  freeChecksRemaining: number;
+  paidChecksRemaining: number;
+  totalChecksUsed: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminOverviewResponse {
+  adminEmail: string;
+  domain: string;
+  runtime: string;
+  setupStatus: {
+    auth0Domain: boolean;
+    auth0ClientId: boolean;
+    auth0ClientSecret: boolean;
+    paystackSecretKey: boolean;
+    paystackPublicKey: boolean;
+    kraKeysSaved: boolean;
+  };
+  overview: {
+    stats: {
+      totalUsers: number;
+      registeredUsers: number;
+      guestPasses: number;
+      totalOrders: number;
+      paidOrders: number;
+      pendingOrders: number;
+      failedOrders: number;
+      totalRevenueKes: number;
+      totalChecksUsed: number;
+      totalLicenses: number;
+    };
+    users: AdminUserSummary[];
+    orders: PaymentTransaction[];
+    licenses: SiteLicenseRecord[];
+  };
+}
+
 export interface PublicAuthConfig {
   auth0Configured: boolean;
-  auth0Domain: string | null;
+  auth0Domain?: string | null;
   paystackConfigured: boolean;
   paystackPublicKey: string | null;
-  callbackUrl: string;
-  paymentCallbackUrl: string;
-  setupStatus: {
+  callbackUrl?: string;
+  paymentCallbackUrl?: string;
+  setupStatus?: {
     auth0Domain: boolean;
     auth0ClientId: boolean;
     auth0ClientSecret: boolean;

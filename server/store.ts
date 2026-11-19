@@ -451,3 +451,51 @@ export function getUserTransactions(sub: string): PaymentTransaction[] {
 export function getLicenseByReference(reference: string): SiteLicenseRecord | null {
   return Object.values(db.licenses).find((l) => l.reference === reference) || null;
 }
+
+export function getAdminOverviewData() {
+  const users = Object.values(db.users)
+    .map((u) => ({
+      sub: u.sub,
+      email: u.email,
+      name: u.name,
+      picture: u.picture,
+      isGuest: Boolean(u.isGuest),
+      freeChecksRemaining: u.freeChecksRemaining,
+      paidChecksRemaining: u.paidChecksRemaining,
+      totalChecksUsed: u.totalChecksUsed,
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+    }))
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+  const orders = Object.values(db.transactions).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  const licenses = Object.values(db.licenses).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  const paidOrders = orders.filter((o) => o.status === 'success');
+  const pendingOrders = orders.filter((o) => o.status === 'pending');
+  const failedOrders = orders.filter((o) => o.status === 'failed');
+
+  return {
+    stats: {
+      totalUsers: users.length,
+      registeredUsers: users.filter((u) => !u.isGuest).length,
+      guestPasses: users.filter((u) => u.isGuest).length,
+      totalOrders: orders.length,
+      paidOrders: paidOrders.length,
+      pendingOrders: pendingOrders.length,
+      failedOrders: failedOrders.length,
+      totalRevenueKes: paidOrders.reduce((sum, o) => sum + (Number(o.amountKes) || 0), 0),
+      totalChecksUsed: users.reduce((sum, u) => sum + (Number(u.totalChecksUsed) || 0), 0),
+      totalLicenses: licenses.length,
+    },
+    users,
+    orders,
+    licenses,
+  };
+}
+

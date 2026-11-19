@@ -77,6 +77,14 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
   const pricePerCheck = config?.pricing?.pricePerCheckKes ?? 10;
   const totalKes = selectedChecks * pricePerCheck;
 
+  const isRunningInIframe = () => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  };
+
   const handleStartCheckout = async () => {
     setError(null);
     setSuccessNotice(null);
@@ -91,11 +99,32 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
       effectiveEmail = cleanEmail;
     }
 
+    const inIframe = isRunningInIframe();
+    const pendingPopup = inIframe
+      ? window.open('about:blank', 'kra_paystack_popup', 'width=540,height=720,scrollbars=yes,resizable=yes')
+      : null;
+
     setLoading(true);
     try {
       const data = await initializePaystackPayment(selectedChecks, effectiveEmail);
+      if (inIframe) {
+        setPendingTx({
+          reference: data.reference,
+          authorization_url: data.authorization_url,
+          amountKes: data.amountKes,
+          checksCount: data.checksCount,
+        });
+        if (pendingPopup && !pendingPopup.closed) {
+          pendingPopup.location.href = data.authorization_url;
+          pendingPopup.focus();
+        }
+        setLoading(false);
+        return;
+      }
+
       window.location.assign(data.authorization_url);
     } catch (err: any) {
+      if (pendingPopup && !pendingPopup.closed) pendingPopup.close();
       setError(err.message || 'Failed to start Paystack payment.');
       setLoading(false);
     }
@@ -323,14 +352,15 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                     <strong>{pendingTx.checksCount} check(s)</strong> in Paystack (M-Pesa STK Push or Card).
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => window.location.assign(pendingTx.authorization_url)}
+                    <a
+                      href={pendingTx.authorization_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Continue to Paystack</span>
-                    </button>
+                      <span>Open Paystack</span>
+                    </a>
                     <button
                       type="button"
                       onClick={handleManualVerify}

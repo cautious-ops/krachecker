@@ -255,15 +255,26 @@ KRA_PIN_CONSUMER_SECRET=""
 
           {activeTab === 'deploy' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
                   <Server className="w-4 h-4 text-[#F6821F]" />
-                  <span>Login &amp; Paystack Callback URLs</span>
+                  <span>Multi-Domain Login &amp; Paystack Callback URLs</span>
                 </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Add all of these comma-separated URLs to Auth0 &rarr; Application &rarr; Allowed Callback URLs so the same keys work seamlessly on AI Studio, Vercel, and your custom domain:
+                </p>
                 <div className="space-y-1.5 text-[11px]">
                   <div>
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">Login Allowed Callback URL: </span>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Current Origin Callback: </span>
                     <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">{currentCallback}</code>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Vercel Production: </span>
+                    <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">https://krachecker.vercel.app/auth/callback</code>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Custom Domain: </span>
+                    <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">https://krachecker.mwashcyber.co.ke/auth/callback</code>
                   </div>
                   <div>
                     <span className="font-semibold text-slate-600 dark:text-slate-300">Paystack Callback URL: </span>
