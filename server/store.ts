@@ -212,7 +212,7 @@ export function hydrateUserFromSession(session: SessionPayload): UserRecord {
   return hydrated;
 }
 
-export function upsertAuth0User(profile: {
+export function upsertLoginUser(profile: {
   sub: string;
   email: string;
   name?: string;

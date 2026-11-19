@@ -10,7 +10,7 @@ import {
   FREE_CHECKS_ALLOWANCE,
   SITE_LICENSE_PRICE_KES,
   UserRecord,
-  upsertAuth0User,
+  upsertLoginUser,
   ensureGuestUser,
   hydrateUserFromSession,
   getUserCreditsSummary,
@@ -51,24 +51,39 @@ const DEFAULT_KEYS = {
 };
 
 function getKraApiBaseUrl(): string {
-  return (process.env.KRA_API_BASE_URL || 'https://api.kra.go.ke').replace(/\/+$/, '');
+  const raw = (process.env.KRA_API_BASE_URL || 'https://api.kra.go.ke').trim();
+  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  return withProto.replace(/\/+$/, '');
 }
 
-function getKraCredentials(kind: 'id' | 'pin'): { key: string; secret: string } {
+function getKraCredentials(kind: 'id' | 'pin'): { key: string; secret: string; isCustomEnv: boolean } {
   if (kind === 'pin') {
+    const envKey = (process.env.KRA_PIN_CONSUMER_KEY || '').trim();
+    const envSecret = (process.env.KRA_PIN_CONSUMER_SECRET || '').trim();
+    if (envKey && envSecret) {
+      return { key: envKey, secret: envSecret, isCustomEnv: true };
+    }
     return {
-      key: (process.env.KRA_PIN_CONSUMER_KEY || DEFAULT_KEYS.PIN_KEY).trim(),
-      secret: (process.env.KRA_PIN_CONSUMER_SECRET || DEFAULT_KEYS.PIN_SECRET).trim(),
+      key: DEFAULT_KEYS.PIN_KEY,
+      secret: DEFAULT_KEYS.PIN_SECRET,
+      isCustomEnv: false,
     };
   }
+  const envKey = (process.env.KRA_ID_CONSUMER_KEY || '').trim();
+  const envSecret = (process.env.KRA_ID_CONSUMER_SECRET || '').trim();
+  if (envKey && envSecret) {
+    return { key: envKey, secret: envSecret, isCustomEnv: true };
+  }
   return {
-    key: (process.env.KRA_ID_CONSUMER_KEY || DEFAULT_KEYS.ID_KEY).trim(),
-    secret: (process.env.KRA_ID_CONSUMER_SECRET || DEFAULT_KEYS.ID_SECRET).trim(),
+    key: DEFAULT_KEYS.ID_KEY,
+    secret: DEFAULT_KEYS.ID_SECRET,
+    isCustomEnv: false,
   };
 }
 
-function getAuth0Config() {
+function getLoginConfig() {
   const rawDomain =
+    process.env.LOGIN_DOMAIN ||
     process.env.AUTH0_DOMAIN ||
     process.env.VITE_AUTH0_DOMAIN ||
     process.env.NEXT_PUBLIC_AUTH0_DOMAIN ||
@@ -78,12 +93,17 @@ function getAuth0Config() {
     .replace(/^https?:\/\//i, '')
     .replace(/\/.*$/, '');
   const clientId = (
+    process.env.LOGIN_CLIENT_ID ||
     process.env.AUTH0_CLIENT_ID ||
     process.env.VITE_AUTH0_CLIENT_ID ||
     process.env.NEXT_PUBLIC_AUTH0_CLIENT_ID ||
     ''
   ).trim();
-  const clientSecret = (process.env.AUTH0_CLIENT_SECRET || '').trim();
+  const clientSecret = (
+    process.env.LOGIN_CLIENT_SECRET ||
+    process.env.AUTH0_CLIENT_SECRET ||
+    ''
+  ).trim();
   return {
     domain,
     clientId,
@@ -234,18 +254,18 @@ function decodeJwtPayload(jwt: string): Record<string, any> | null {
 // Memory token cache for KRA OAuth
 const tokenCache: Record<string, { token: string; expiresAt: number }> = {};
 
-async function getKraAccessToken(
-  kind: 'id' | 'pin'
+async function fetchTokenForPair(
+  baseUrl: string,
+  key: string,
+  secret: string,
+  forceRefresh = false
 ): Promise<{ token: string | null; error?: string; status?: number }> {
-  const { key, secret } = getKraCredentials(kind);
-  const baseUrl = getKraApiBaseUrl();
-
-  if (!key || !secret) {
-    return { token: null, error: 'KRA consumer key/secret not configured.' };
-  }
-
   const cacheKey = `${baseUrl}:${key}:${secret}`;
   const now = Date.now();
+
+  if (forceRefresh) {
+    delete tokenCache[cacheKey];
+  }
 
   if (tokenCache[cacheKey] && tokenCache[cacheKey].expiresAt > now + 60000) {
     return { token: tokenCache[cacheKey].token };
@@ -260,8 +280,9 @@ async function getKraAccessToken(
       headers: {
         Authorization: authHeader,
         Accept: 'application/json',
+        'User-Agent': 'KRA-PIN-Checker/1.4',
       },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(5500),
     });
 
     const rawText = await response.text();
@@ -311,6 +332,39 @@ async function getKraAccessToken(
   }
 }
 
+async function getKraAccessToken(
+  kind: 'id' | 'pin',
+  forceRefresh = false,
+  useDefaultFallbackOnly = false
+): Promise<{ token: string | null; error?: string; status?: number; usedDefaultFallback?: boolean }> {
+  const creds = getKraCredentials(kind);
+  const baseUrl = getKraApiBaseUrl();
+  const fallbackKey = kind === 'pin' ? DEFAULT_KEYS.PIN_KEY : DEFAULT_KEYS.ID_KEY;
+  const fallbackSecret = kind === 'pin' ? DEFAULT_KEYS.PIN_SECRET : DEFAULT_KEYS.ID_SECRET;
+
+  if (useDefaultFallbackOnly) {
+    const fallback = await fetchTokenForPair(baseUrl, fallbackKey, fallbackSecret, forceRefresh);
+    return { ...fallback, usedDefaultFallback: true };
+  }
+
+  if (!creds.key || !creds.secret) {
+    return { token: null, error: 'KRA consumer key/secret not configured.' };
+  }
+
+  const primary = await fetchTokenForPair(baseUrl, creds.key, creds.secret, forceRefresh);
+  if (primary.token || !creds.isCustomEnv) {
+    return { ...primary, usedDefaultFallback: !creds.isCustomEnv };
+  }
+
+  // Fallback to saved gateway credentials if custom env credentials failed auth
+  if (fallbackKey !== creds.key || fallbackSecret !== creds.secret) {
+    const fallback = await fetchTokenForPair(baseUrl, fallbackKey, fallbackSecret, forceRefresh);
+    if (fallback.token) return { ...fallback, usedDefaultFallback: true };
+  }
+
+  return primary;
+}
+
 function requireAuthenticatedUser(req: express.Request, res: express.Response): UserRecord | null {
   const session = extractSessionFromRequest(req);
   if (!session) {
@@ -354,7 +408,7 @@ app.get('/api/health', (req, res) => {
 
 // Public configuration status (never exposes secrets; setup diagnostics gated to admin)
 app.get('/api/auth/config', (req, res) => {
-  const auth0 = getAuth0Config();
+  const loginCfg = getLoginConfig();
   const paystack = getPaystackConfig();
   const kraId = getKraCredentials('id');
   const kraPin = getKraCredentials('pin');
@@ -363,17 +417,18 @@ app.get('/api/auth/config', (req, res) => {
   const isAdmin = isAdminEmail(session?.email);
 
   res.json({
-    auth0Configured: auth0.configured,
-    auth0Domain: isAdmin ? auth0.domain || null : null,
+    loginConfigured: loginCfg.configured,
+    loginDomain: isAdmin ? loginCfg.domain || null : null,
     paystackConfigured: paystack.configured,
     paystackPublicKey: paystack.publicKey || null,
     callbackUrl: isAdmin ? `${baseOrigin}/auth/callback` : '',
     paymentCallbackUrl: isAdmin ? `${baseOrigin}/payment/callback` : '',
+    githubRepoUrl: (process.env.GITHUB_TEMPLATE_REPO || '').trim() || null,
     setupStatus: isAdmin
       ? {
-          auth0Domain: Boolean(auth0.domain),
-          auth0ClientId: Boolean(auth0.clientId),
-          auth0ClientSecret: Boolean(auth0.clientSecret),
+          loginDomain: Boolean(loginCfg.domain),
+          loginClientId: Boolean(loginCfg.clientId),
+          loginClientSecret: Boolean(loginCfg.clientSecret),
           paystackSecretKey: Boolean(paystack.secretKey),
           paystackPublicKey: Boolean(paystack.publicKey),
           kraKeysSaved: Boolean(kraId.key && kraId.secret && kraPin.key && kraPin.secret),
@@ -388,17 +443,16 @@ app.get('/api/auth/config', (req, res) => {
   });
 });
 
-// Construct OAuth Authorization URL for Popup Login
+// Construct OAuth Authorization URL for Login
 app.get('/api/auth/url', (req, res) => {
-  const auth0 = getAuth0Config();
+  const loginCfg = getLoginConfig();
   const baseOrigin = resolveBaseOrigin(req, req.query.origin);
   const redirectUri = `${baseOrigin}/auth/callback`;
 
-  if (!auth0.configured) {
+  if (!loginCfg.configured) {
     return res.status(503).json({
       error: 'LOGIN_NOT_CONFIGURED',
-      message:
-        'Login service environment variables (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not configured on the server yet.',
+      message: 'Login service environment variables are not configured on the server yet.',
       redirectUri,
     });
   }
@@ -407,7 +461,7 @@ app.get('/api/auth/url', (req, res) => {
 
   const params = new URLSearchParams({
     response_type: 'code',
-    client_id: auth0.clientId,
+    client_id: loginCfg.clientId,
     redirect_uri: redirectUri,
     scope: 'openid profile email',
     state,
@@ -417,7 +471,7 @@ app.get('/api/auth/url', (req, res) => {
     params.set('prompt', 'login');
   }
 
-  const url = `https://${auth0.domain}/authorize?${params.toString()}`;
+  const url = `https://${loginCfg.domain}/authorize?${params.toString()}`;
   return res.json({ url, redirectUri });
 });
 
@@ -502,19 +556,19 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     return respondAuthError('Invalid or expired login state. Please try logging in again.');
   }
 
-  const auth0 = getAuth0Config();
-  if (!auth0.configured) {
+  const loginCfg = getLoginConfig();
+  if (!loginCfg.configured) {
     return respondAuthError('Login service is not configured on the server.');
   }
 
   try {
-    const tokenRes = await fetch(`https://${auth0.domain}/oauth/token`, {
+    const tokenRes = await fetch(`https://${loginCfg.domain}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grant_type: 'authorization_code',
-        client_id: auth0.clientId,
-        client_secret: auth0.clientSecret,
+        client_id: loginCfg.clientId,
+        client_secret: loginCfg.clientSecret,
         code,
         redirect_uri: verifiedState.redirectUri,
       }),
@@ -531,7 +585,7 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     let profile: Record<string, any> | null = null;
 
     try {
-      const userInfoRes = await fetch(`https://${auth0.domain}/userinfo`, {
+      const userInfoRes = await fetch(`https://${loginCfg.domain}/userinfo`, {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
         signal: AbortSignal.timeout(10000),
       });
@@ -551,7 +605,7 @@ const handleAuthCallback: express.RequestHandler = async (req, res) => {
     }
 
     const email = profile.email || `${profile.sub.replace(/[^a-zA-Z0-9]/g, '_')}@user.local`;
-    const user = upsertAuth0User({
+    const user = upsertLoginUser({
       sub: profile.sub,
       email,
       name: profile.name || profile.nickname || email.split('@')[0],
@@ -630,7 +684,7 @@ app.get('/api/admin/overview', (req, res) => {
     });
   }
 
-  const auth0 = getAuth0Config();
+  const loginCfg = getLoginConfig();
   const paystack = getPaystackConfig();
   const kraId = getKraCredentials('id');
   const kraPin = getKraCredentials('pin');
@@ -640,9 +694,9 @@ app.get('/api/admin/overview', (req, res) => {
     domain: getAppDomain(),
     runtime: process.env.VERCEL ? 'vercel-serverless' : 'node',
     setupStatus: {
-      auth0Domain: Boolean(auth0.domain),
-      auth0ClientId: Boolean(auth0.clientId),
-      auth0ClientSecret: Boolean(auth0.clientSecret),
+      loginDomain: Boolean(loginCfg.domain),
+      loginClientId: Boolean(loginCfg.clientId),
+      loginClientSecret: Boolean(loginCfg.clientSecret),
       paystackSecretKey: Boolean(paystack.secretKey),
       paystackPublicKey: Boolean(paystack.publicKey),
       kraKeysSaved: Boolean(kraId.key && kraId.secret && kraPin.key && kraPin.secret),
@@ -1105,6 +1159,63 @@ app.get('/api/payments/history', (req, res) => {
   });
 });
 
+async function callKraEndpointWithRetry(
+  kind: 'id' | 'pin',
+  pathSuffix: string,
+  bodyPayload: Record<string, any>
+): Promise<{ response: Response; rawText: string; data: any }> {
+  const apiUrl = `${getKraApiBaseUrl()}${pathSuffix}`;
+  let useDefaultFallback = false;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const tokenResult = await getKraAccessToken(kind, attempt > 0, useDefaultFallback);
+    if (!tokenResult.token) {
+      throw new Error(tokenResult.error || 'Failed to obtain KRA OAuth access token.');
+    }
+
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'KRA-PIN-Checker/1.4',
+        Authorization: `Bearer ${tokenResult.token}`,
+      },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(7500),
+    });
+
+    if ((response.status === 401 || response.status === 403) && attempt < 2) {
+      if (!tokenResult.usedDefaultFallback) {
+        useDefaultFallback = true;
+      }
+      continue;
+    }
+
+    if (response.status >= 502 && response.status <= 504 && attempt === 0) {
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+
+    const rawText = await response.text();
+    let data: any = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      throw new Error(`KRA gateway returned non-JSON response (HTTP ${response.status}).`);
+    }
+
+    if (data?.fault?.faultstring && attempt < 2 && !tokenResult.usedDefaultFallback) {
+      useDefaultFallback = true;
+      continue;
+    }
+
+    return { response, rawText, data };
+  }
+
+  throw new Error('Failed to authenticate request with KRA gateway.');
+}
+
 // Live KRA ID-to-PIN lookup (never silently falls back to mock data when mode === 'live')
 async function performIdLookup(
   idNumber: string,
@@ -1116,33 +1227,10 @@ async function performIdLookup(
     return generateDeterministicTaxpayer(idNumber, taxpayerType);
   }
 
-  const tokenResult = await getKraAccessToken('id');
-  if (!tokenResult.token) {
-    throw new Error(tokenResult.error || 'Failed to obtain KRA OAuth access token.');
-  }
-
-  const apiUrl = `${getKraApiBaseUrl()}/checker/v1/pin`;
-  const response = await fetch(apiUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${tokenResult.token}`,
-    },
-    body: JSON.stringify({
-      TaxpayerType: taxpayerType,
-      TaxpayerID: idNumber,
-    }),
-    signal: AbortSignal.timeout(20000),
+  const { response, data } = await callKraEndpointWithRetry('id', '/checker/v1/pin', {
+    TaxpayerType: taxpayerType,
+    TaxpayerID: idNumber,
   });
-
-  const rawText = await response.text();
-  let data: any = null;
-  try {
-    data = rawText ? JSON.parse(rawText) : {};
-  } catch {
-    throw new Error(`KRA gateway returned non-JSON response (HTTP ${response.status}).`);
-  }
 
   if (data?.fault?.faultstring) {
     throw new Error(`KRA gateway error: ${data.fault.faultstring}`);
@@ -1198,30 +1286,9 @@ async function performPinVerify(cleanPin: string, mode: 'live' | 'sandbox') {
     return generateDeterministicPinVerification(cleanPin);
   }
 
-  const tokenResult = await getKraAccessToken('pin');
-  if (!tokenResult.token) {
-    throw new Error(tokenResult.error || 'Failed to obtain KRA OAuth access token.');
-  }
-
-  const apiUrl = `${getKraApiBaseUrl()}/checker/v1/pinbypin`;
-  const response = await fetch(apiUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${tokenResult.token}`,
-    },
-    body: JSON.stringify({ KRAPIN: cleanPin }),
-    signal: AbortSignal.timeout(20000),
+  const { response, data } = await callKraEndpointWithRetry('pin', '/checker/v1/pinbypin', {
+    KRAPIN: cleanPin,
   });
-
-  const rawText = await response.text();
-  let data: any = null;
-  try {
-    data = rawText ? JSON.parse(rawText) : {};
-  } catch {
-    throw new Error(`KRA gateway returned non-JSON response (HTTP ${response.status}).`);
-  }
 
   if (data?.fault?.faultstring) {
     throw new Error(`KRA gateway error: ${data.fault.faultstring}`);
@@ -1314,7 +1381,8 @@ app.post('/api/kra/id-lookup', async (req, res) => {
     });
   } catch (err: any) {
     console.error('ID Lookup Error:', err.message);
-    return res.status(502).json({ error: err.message || 'Error communicating with KRA server' });
+    const msg = err.message || 'Error communicating with KRA server';
+    return res.status(502).json({ error: 'KRA_GATEWAY_ERROR', message: msg });
   }
 });
 
@@ -1326,13 +1394,14 @@ app.post('/api/kra/pin-verify', async (req, res) => {
   const { pin, mode = 'live' } = req.body || {};
 
   if (!pin || typeof pin !== 'string' || !pin.trim()) {
-    return res.status(400).json({ error: 'KRA PIN is required' });
+    return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'KRA PIN is required' });
   }
 
   const cleanPin = pin.trim().toUpperCase();
   if (!/^[AP]\d{9}[A-Z]$/.test(cleanPin)) {
     return res.status(400).json({
-      error: 'Invalid KRA PIN format. Expected format: A012345678Z or P051234567X',
+      error: 'VALIDATION_ERROR',
+      message: 'Invalid KRA PIN format. Expected format: A012345678Z or P051234567X',
     });
   }
 
@@ -1354,7 +1423,8 @@ app.post('/api/kra/pin-verify', async (req, res) => {
     });
   } catch (err: any) {
     console.error('PIN Verify Error:', err.message);
-    return res.status(502).json({ error: err.message || 'Error communicating with KRA server' });
+    const msg = err.message || 'Error communicating with KRA server';
+    return res.status(502).json({ error: 'KRA_GATEWAY_ERROR', message: msg });
   }
 });
 

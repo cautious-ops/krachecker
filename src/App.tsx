@@ -11,12 +11,13 @@ import { KraServicesShowcase } from './components/KraServicesShowcase';
 import { ActivityHistory } from './components/ActivityHistory';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ApiDocsAndSettingsModal } from './components/ApiDocsAndSettingsModal';
-import { Auth0Modal } from './components/Auth0Modal';
+import { LoginModal } from './components/LoginModal';
 import { PaystackModal } from './components/PaystackModal';
 import { CloneLicenseModal } from './components/CloneLicenseModal';
 import { SeoFooter } from './components/SeoFooter';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BrandWatermark } from './components/BrandWatermark';
+import { SmartToastItem, SmartToastStack } from './components/SmartToast';
 import { ApiSettings, ActivityCheckLog, AuthUser, CreditsSummary, PublicAuthConfig, SiteLicenseRecord } from './types';
 import { getStoredApiSettings } from './services/kraApi';
 import {
@@ -51,7 +52,16 @@ export default function App() {
   const [isCloneModalOpen, setIsCloneModalOpen] = useState<boolean>(false);
   const [returnedLicense, setReturnedLicense] = useState<SiteLicenseRecord | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [redirectNotice, setRedirectNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [toasts, setToasts] = useState<SmartToastItem[]>([]);
+
+  const showToast = useCallback((toast: Omit<SmartToastItem, 'id'>) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 3));
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   // Cross-tab prefilled values
   const [targetPinForVerify, setTargetPinForVerify] = useState<string>('');
@@ -129,16 +139,24 @@ export default function App() {
     if (returnedAuthError) {
       setAuthError(returnedAuthError);
       setIsAuthModalOpen(true);
+      showToast({
+        type: 'error',
+        title: 'Login Not Completed',
+        message: returnedAuthError,
+      });
     } else if (authStatus === 'success') {
-      setRedirectNotice({
+      showToast({
         type: 'success',
-        message: 'Logged in! Your account checks are ready.',
+        title: 'Login Successful',
+        badge: '10 Free Checks',
+        message: 'Your account is active and ready to verify KRA PINs.',
       });
     }
 
     if (paymentStatus === 'error') {
-      setRedirectNotice({
+      showToast({
         type: 'error',
+        title: 'Payment Not Completed',
         message: paymentError || 'Payment was not completed.',
       });
     } else if (paymentStatus === 'success') {
@@ -148,19 +166,27 @@ export default function App() {
             if (res.license) {
               setReturnedLicense(res.license);
               setIsCloneModalOpen(true);
+              showToast({
+                type: 'success',
+                title: 'Clone License Issued',
+                badge: res.license.licenseKey,
+                message: `Ready for ${res.license.targetDomain}`,
+              });
             }
           })
           .catch(() => {});
       } else {
-        setRedirectNotice({
+        showToast({
           type: 'success',
-          message: `Payment confirmed! +${checksAdded || '1'} check(s) credited to your account.`,
+          title: 'Payment Confirmed',
+          badge: `+${checksAdded || '1'} Check(s)`,
+          message: 'Paystack credits have been added to your account.',
         });
       }
     }
 
     void refreshSession();
-  }, [refreshSession]);
+  }, [refreshSession, showToast]);
 
   // Listen for popup / WebView postMessage completions from /auth/callback and /payment/callback
   useEffect(() => {
@@ -195,14 +221,21 @@ export default function App() {
         if (data.credits) setCredits(data.credits);
         setAuthError(null);
         setIsAuthModalOpen(false);
-        setRedirectNotice({
+        showToast({
           type: 'success',
-          message: 'Logged in! Your account checks are ready.',
+          title: 'Login Successful',
+          badge: `${data.credits?.totalRemaining ?? 10} Checks Ready`,
+          message: `Signed in${data.user?.email ? ` as ${data.user.email}` : ''}.`,
         });
         void refreshSession();
       } else if (data.type === 'KRA_AUTH_ERROR') {
         setAuthError(data.error || 'Login was not completed.');
         setIsAuthModalOpen(true);
+        showToast({
+          type: 'error',
+          title: 'Login Error',
+          message: data.error || 'Login was not completed.',
+        });
       } else if (data.type === 'KRA_PAYMENT_SUCCESS') {
         if (data.token) {
           setStoredSessionToken(data.token);
@@ -213,17 +246,26 @@ export default function App() {
         if (data.purchaseType === 'site_license' && data.license) {
           setReturnedLicense(data.license);
           setIsCloneModalOpen(true);
+          showToast({
+            type: 'success',
+            title: 'Clone License Ready',
+            badge: data.license.licenseKey,
+            message: 'Your site license & deployment kit are ready.',
+          });
         } else {
           setIsPaystackModalOpen(false);
-          setRedirectNotice({
+          showToast({
             type: 'success',
-            message: `Payment confirmed! +${data.checksAdded || '1'} check(s) credited to your account.`,
+            title: 'Payment Confirmed',
+            badge: `+${data.checksAdded || '1'} Check(s)`,
+            message: 'Paystack credits added to your balance.',
           });
         }
         void refreshSession();
       } else if (data.type === 'KRA_PAYMENT_ERROR') {
-        setRedirectNotice({
+        showToast({
           type: 'error',
+          title: 'Payment Not Completed',
           message: data.error || 'Payment was not completed.',
         });
       }
@@ -231,7 +273,7 @@ export default function App() {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [refreshSession]);
+  }, [refreshSession, showToast]);
 
   // Dark mode effect
   useEffect(() => {
@@ -336,34 +378,7 @@ export default function App() {
           onLogout={handleLogout}
         />
 
-        {redirectNotice && (
-          <div
-            className={`mb-4 p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-semibold ${
-              redirectNotice.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-200'
-                : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {redirectNotice.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-              )}
-              <span>{redirectNotice.message}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRedirectNotice(null)}
-              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-              aria-label="Dismiss notification"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Clear Install App Invitation & Instructions */}
+        {/* Clear Install App Invitation & OS-Matched Instructions */}
         <InstallAppBanner />
 
         {/* Login & Credits Status Strip */}
@@ -375,7 +390,7 @@ export default function App() {
           onOpenPaystack={() => setIsPaystackModalOpen(true)}
         />
 
-        {/* Tab Navigation */}
+        {/* Tab Navigation (Top on Desktop, Fixed Bottom on Mobile) */}
         <TabNavigation
           activeTab={activeTab}
           onChangeTab={setActiveTab}
@@ -393,6 +408,7 @@ export default function App() {
               onCreditsUpdated={handleCreditsUpdated}
               onRequireAuth={handleRequireAuth}
               onRequirePayment={handleRequirePayment}
+              onNotify={showToast}
             />
           )}
 
@@ -404,6 +420,7 @@ export default function App() {
               onCreditsUpdated={handleCreditsUpdated}
               onRequireAuth={handleRequireAuth}
               onRequirePayment={handleRequirePayment}
+              onNotify={showToast}
             />
           )}
 
@@ -416,6 +433,7 @@ export default function App() {
               onCreditsUpdated={handleCreditsUpdated}
               onRequireAuth={handleRequireAuth}
               onRequirePayment={handleRequirePayment}
+              onNotify={showToast}
             />
           )}
 
@@ -452,7 +470,7 @@ export default function App() {
         />
 
         {/* Login Modal */}
-        <Auth0Modal
+        <LoginModal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
           onSwitchToPaystack={() => setIsPaystackModalOpen(true)}
@@ -493,6 +511,7 @@ export default function App() {
         )}
 
         <OfflineIndicator />
+        <SmartToastStack toasts={toasts} onDismiss={dismissToast} />
       </div>
     </div>
   );

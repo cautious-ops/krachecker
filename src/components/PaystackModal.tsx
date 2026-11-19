@@ -273,7 +273,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                 </div>
               )}
 
-              {/* Guest email input when not logged in with Auth0 */}
+              {/* Guest email input when not logged in */}
               {!user && !pendingTx && (
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">

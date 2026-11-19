@@ -1,16 +1,24 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import dotenv from 'dotenv';
 import type { Request, Response } from 'express';
+
+dotenv.config();
 
 const SESSION_COOKIE_NAME = 'kra_checker_session';
 const LEGACY_SESSION_COOKIE_NAME = 'openkra_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
+let cachedSigningSecret: string | null = null;
+
 function getSigningSecret(): string {
+  if (cachedSigningSecret) return cachedSigningSecret;
+
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
-    return process.env.SESSION_SECRET.trim();
+    cachedSigningSecret = process.env.SESSION_SECRET.trim();
+    return cachedSigningSecret;
   }
 
   // On Vercel or serverless environments, avoid writing to read-only process.cwd()/data
@@ -24,18 +32,22 @@ function getSigningSecret(): string {
       }
       if (fs.existsSync(secretFile)) {
         const existing = fs.readFileSync(secretFile, 'utf8').trim();
-        if (existing.length >= 32) return existing;
+        if (existing.length >= 32) {
+          cachedSigningSecret = existing;
+          return cachedSigningSecret;
+        }
       }
       const generated = crypto.randomBytes(32).toString('hex');
       fs.writeFileSync(secretFile, generated, 'utf8');
-      return generated;
+      cachedSigningSecret = generated;
+      return cachedSigningSecret;
     } catch {
       // Fall through to deterministic env-derived secret
     }
   }
 
   const entropy = [
-    process.env.AUTH0_CLIENT_SECRET,
+    process.env.LOGIN_CLIENT_SECRET || process.env.AUTH0_CLIENT_SECRET,
     process.env.PAYSTACK_SECRET_KEY,
     process.env.KRA_ID_CONSUMER_SECRET,
     process.env.KRA_PIN_CONSUMER_SECRET,
@@ -46,10 +58,9 @@ function getSigningSecret(): string {
     .filter(Boolean)
     .join('|');
 
-  return crypto.createHash('sha256').update(entropy).digest('hex');
+  cachedSigningSecret = crypto.createHash('sha256').update(entropy).digest('hex');
+  return cachedSigningSecret;
 }
-
-const SIGNING_SECRET = getSigningSecret();
 
 export interface SessionPayload {
   sub: string;
@@ -94,7 +105,7 @@ function base64UrlDecode(input: string): string {
 
 function signEncoded(encodedPayload: string): string {
   return base64UrlEncode(
-    crypto.createHmac('sha256', SIGNING_SECRET).update(encodedPayload).digest()
+    crypto.createHmac('sha256', getSigningSecret()).update(encodedPayload).digest()
   );
 }
 

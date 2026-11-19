@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { X, ShieldCheck, LogIn, Sparkles, CreditCard, AlertCircle, Copy, Check, ExternalLink } from 'lucide-react';
 import { PublicAuthConfig } from '../types';
-import { getAuth0AuthorizeUrl } from '../services/authAndBilling';
+import { getLoginAuthorizeUrl } from '../services/authAndBilling';
 
-interface Auth0ModalProps {
+interface LoginModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSwitchToPaystack: () => void;
@@ -20,7 +20,7 @@ function isRunningInIframe(): boolean {
   }
 }
 
-export const Auth0Modal: React.FC<Auth0ModalProps> = ({
+export const LoginModal: React.FC<LoginModalProps> = ({
   isOpen,
   onClose,
   onSwitchToPaystack,
@@ -45,7 +45,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
     }
 
     let cancelled = false;
-    getAuth0AuthorizeUrl(false)
+    getLoginAuthorizeUrl(false)
       .then((res) => {
         if (!cancelled && res.url) {
           setPreloadedUrl(res.url);
@@ -89,9 +89,8 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
 
     const inIframe = isRunningInIframe();
 
-    // If running inside an iframe (e.g. AI Studio preview or embedded WebView),
-    // Auth0 sends X-Frame-Options: DENY, so NEVER navigate the iframe directly.
-    // Open Auth0 directly in a popup/new window so login.mwashcyber.co.ke connects cleanly.
+    // Embedded WebViews/iframes block external login pages via X-Frame-Options,
+    // so launch a popup window while standalone/mobile browsers redirect directly.
     if (inIframe) {
       if (preloadedUrl) {
         const opened = launchAuthPopup(preloadedUrl);
@@ -103,11 +102,14 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
         return;
       }
 
-      // Open synchronous placeholder popup immediately to preserve user gesture on iOS/mobile Safari
-      const pendingPopup = window.open('about:blank', 'kra_pin_checker_login', 'width=520,height=680,scrollbars=yes,resizable=yes');
+      const pendingPopup = window.open(
+        'about:blank',
+        'kra_pin_checker_login',
+        'width=520,height=680,scrollbars=yes,resizable=yes'
+      );
       setLoading(true);
       try {
-        const res = await getAuth0AuthorizeUrl(false);
+        const res = await getLoginAuthorizeUrl(false);
         if (!res.url) {
           if (pendingPopup && !pendingPopup.closed) pendingPopup.close();
           setLocalError(res.message || 'Login service is not configured on the server yet.');
@@ -133,7 +135,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
     // Top-level browser / standalone mobile PWA: same-page redirect works natively
     setLoading(true);
     try {
-      const targetUrl = preloadedUrl || (await getAuth0AuthorizeUrl(false)).url;
+      const targetUrl = preloadedUrl || (await getLoginAuthorizeUrl(false)).url;
       if (!targetUrl) {
         setLocalError('Login service is not configured on the server yet.');
         setLoading(false);
@@ -163,7 +165,9 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold leading-tight">Login to KRA PIN Checker</h3>
-              <p className="text-xs text-white/90">Login for 10 free checks or pay KSh {pricePerCheck} per check</p>
+              <p className="text-xs text-white/90">
+                Login for 10 free checks or pay KSh {pricePerCheck} per check
+              </p>
             </div>
           </div>
           <button
@@ -250,7 +254,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
             </div>
           )}
 
-          {config && !config.auth0Configured && (
+          {config && !config.loginConfigured && (
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs space-y-1.5">
               <div className="font-bold text-amber-900 dark:text-amber-200">
                 Login Service Unavailable
@@ -266,7 +270,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
               type="button"
               onClick={handleContinueWithLogin}
               disabled={loading}
-              id="auth0-continue-btn"
+              id="login-continue-btn"
               className="w-full min-h-[46px] py-3 px-5 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 transition-all cursor-pointer"
             >
               {loading ? (
@@ -289,7 +293,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
                 onClose();
                 onSwitchToPaystack();
               }}
-              id="auth0-switch-paystack-btn"
+              id="login-switch-paystack-btn"
               className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800 text-[#098EC0] dark:text-sky-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <CreditCard className="w-4 h-4" />

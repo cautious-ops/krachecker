@@ -76,11 +76,11 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="mb-5">
       {/* Top Banner with Brand Logo & Gradient */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F6821F] via-[#E86C10] to-[#D95F07] p-4 sm:p-5 md:p-6 text-white shadow-lg shadow-orange-500/10">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5 sm:gap-4">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F6821F] via-[#E86C10] to-[#D95F07] p-3.5 sm:p-5 md:p-6 text-white shadow-lg shadow-orange-500/10">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
             {/* Mwash Cyber Brand Logo */}
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white p-1.5 shadow-md shrink-0 flex items-center justify-center">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-white p-1.5 shadow-md shrink-0 flex items-center justify-center">
               <img
                 src={LOGO_URL}
                 onError={(e) => {
@@ -92,22 +92,22 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-semibold tracking-wide uppercase mb-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[10px] sm:text-[11px] font-semibold tracking-wide uppercase mb-1">
+                <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span>Mwash Cyber eServices</span>
               </div>
 
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight leading-tight">
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-extrabold tracking-tight leading-tight">
                 KRA PIN Checker
               </h1>
-              <p className="text-white/90 text-xs sm:text-sm mt-1 max-w-xl font-medium">
+              <p className="text-white/90 text-xs sm:text-sm mt-0.5 max-w-xl font-medium hidden sm:block">
                 Instant ID-to-PIN lookup, PIN verification, bulk Excel checks &amp; KRA online services.
               </p>
             </div>
           </div>
 
           {/* Clock & Admin-only Gateway Indicator */}
-          <div className="flex flex-wrap md:flex-col items-start md:items-end gap-2 shrink-0">
+          <div className="hidden sm:flex flex-wrap md:flex-col items-start md:items-end gap-2 shrink-0">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/25 backdrop-blur-md text-xs font-mono border border-white/10 text-white/95">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>{nairobiTime || 'Nairobi (GMT+3)'}</span>
@@ -187,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <button
               onClick={onOpenAuth}
-              id="header-auth0-signin-btn"
+              id="header-login-signin-btn"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6821F] hover:bg-[#E86C10] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
             >
               <LogIn className="w-3.5 h-3.5" />

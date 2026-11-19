@@ -11,18 +11,174 @@ import {
   X,
   CheckCircle2,
 } from 'lucide-react';
-import { usePWAInstall } from '../hooks/usePWAInstall';
+import { DetectedOS, usePWAInstall } from '../hooks/usePWAInstall';
 
 const LOGO_URL =
   'https://mwashcyber.co.ke/wp-content/uploads/2026/05/cropped-cropped-mwash-logo-1-150x150.png';
 
-type GuidePlatform = 'android' | 'ios' | 'desktop';
+function renderOSSteps(os: DetectedOS) {
+  if (os === 'ios') {
+    return (
+      <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            1
+          </span>
+          <span>
+            Open this page in <strong>Safari</strong> on your iPhone or iPad.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            2
+          </span>
+          <span>
+            Tap the <Share className="w-3.5 h-3.5 inline text-[#0BA4DB]" />{' '}
+            <strong>Share</strong> button at the bottom toolbar.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            3
+          </span>
+          <span>
+            Scroll down, tap <PlusSquare className="w-3.5 h-3.5 inline text-emerald-400" />{' '}
+            <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
+          </span>
+        </li>
+      </ol>
+    );
+  }
+
+  if (os === 'android') {
+    return (
+      <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            1
+          </span>
+          <span>
+            Open in <strong>Google Chrome</strong> on Android and tap{' '}
+            <MoreVertical className="w-3.5 h-3.5 inline text-slate-300" />{' '}
+            <strong>Menu (⋮)</strong> at top right.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            2
+          </span>
+          <span>
+            Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            3
+          </span>
+          <span>
+            Tap <strong>Install</strong> to place KRA PIN Checker in your Android app drawer.
+          </span>
+        </li>
+      </ol>
+    );
+  }
+
+  if (os === 'mac') {
+    return (
+      <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            1
+          </span>
+          <span>
+            In <strong>Safari</strong>, click <strong>File &rarr; Add to Dock</strong> (or use <strong>Chrome / Edge</strong>).
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            2
+          </span>
+          <span>
+            In Chrome/Edge on macOS, click the <strong>Install icon</strong> on the right side of the address bar.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            3
+          </span>
+          <span>
+            Confirm <strong>Add / Install</strong> to launch KRA PIN Checker directly from your Mac Dock.
+          </span>
+        </li>
+      </ol>
+    );
+  }
+
+  if (os === 'windows') {
+    return (
+      <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            1
+          </span>
+          <span>
+            Open KRA PIN Checker in <strong>Chrome</strong> or <strong>Microsoft Edge</strong> on Windows.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            2
+          </span>
+          <span>
+            Click the <strong>Install App icon</strong> inside the right edge of your address bar.
+          </span>
+        </li>
+        <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+          <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+            3
+          </span>
+          <span>
+            Click <strong>Install</strong> to pin it to your Windows Start Menu &amp; Taskbar.
+          </span>
+        </li>
+      </ol>
+    );
+  }
+
+  return (
+    <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
+      <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+        <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+          1
+        </span>
+        <span>
+          Open KRA PIN Checker in <strong>Chrome</strong> or <strong>Chromium</strong>.
+        </span>
+      </li>
+      <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+        <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+          2
+        </span>
+        <span>
+          Click the <strong>Install App</strong> icon in the address bar (or Menu &rarr; Cast, save, and share &rarr; Install page as app).
+        </span>
+      </li>
+      <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
+        <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
+          3
+        </span>
+        <span>
+          Click <strong>Install</strong> to add it to your desktop launcher.
+        </span>
+      </li>
+    </ol>
+  );
+}
 
 export const InstallAppBanner: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, detectedOS, osLabel, install } = usePWAInstall();
   const [dismissed, setDismissed] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
-  const [platform, setPlatform] = useState<GuidePlatform>(isIOS ? 'ios' : 'android');
   const [installing, setInstalling] = useState(false);
 
   if (isInstalled || dismissed) {
@@ -42,11 +198,13 @@ export const InstallAppBanner: React.FC = () => {
     }
   };
 
+  const isMobileOS = detectedOS === 'android' || detectedOS === 'ios';
+
   return (
-    <div className="mb-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-4 sm:p-5 border border-slate-700/80 shadow-md">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-white p-1.5 shadow-sm shrink-0 flex items-center justify-center">
+    <div className="mb-4 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-3.5 sm:p-5 border border-slate-700/80 shadow-md">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white p-1.5 shadow-sm shrink-0 flex items-center justify-center">
             <img
               src={LOGO_URL}
               onError={(e) => {
@@ -60,13 +218,13 @@ export const InstallAppBanner: React.FC = () => {
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-0.5">
               <CheckCircle2 className="w-3 h-3" />
-              <span>Installable Mobile &amp; Desktop App</span>
+              <span>Ready for {osLabel}</span>
             </div>
             <h2 className="text-sm sm:text-base font-extrabold text-white leading-snug">
-              Install KRA PIN Checker on Your Device
+              Install KRA PIN Checker App
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              Get 1-tap access from your Home Screen, faster loading, and instant KRA PIN checks anytime.
+              Add to your {isMobileOS ? 'Home Screen' : 'Desktop'} for 1-tap launch and offline access.
             </p>
           </div>
         </div>
@@ -80,7 +238,7 @@ export const InstallAppBanner: React.FC = () => {
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs shadow-sm transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>{isInstallable ? 'Install App Now' : 'How to Install App'}</span>
+            <span>{isInstallable ? 'Install Now' : `Install on ${osLabel.split(' ')[0]}`}</span>
           </button>
 
           <button
@@ -108,138 +266,15 @@ export const InstallAppBanner: React.FC = () => {
         </div>
       </div>
 
-      {/* Expandable Step-by-Step Instructions */}
+      {/* Expandable OS-Matched Step-by-Step Instructions */}
       {showInstructions && (
-        <div className="mt-4 pt-4 border-t border-white/10 space-y-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPlatform('android')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                platform === 'android'
-                  ? 'bg-[#F6821F] text-white'
-                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Android (Chrome)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPlatform('ios')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                platform === 'ios'
-                  ? 'bg-[#F6821F] text-white'
-                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>iPhone / iPad (Safari)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPlatform('desktop')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                platform === 'desktop'
-                  ? 'bg-[#F6821F] text-white'
-                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
-              }`}
-            >
-              <Monitor className="w-3.5 h-3.5" />
-              <span>Windows / Mac</span>
-            </button>
+        <div className="mt-4 pt-3.5 border-t border-white/10 space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6821F]/20 border border-[#F6821F]/40 text-orange-200 text-xs font-bold">
+            {isMobileOS ? <Smartphone className="w-3.5 h-3.5" /> : <Monitor className="w-3.5 h-3.5" />}
+            <span>Install Steps for {osLabel}</span>
           </div>
 
-          {platform === 'android' && (
-            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  1
-                </span>
-                <span>
-                  Open this site in <strong>Google Chrome</strong> on Android and tap{' '}
-                  <MoreVertical className="w-3.5 h-3.5 inline text-slate-300" />{' '}
-                  <strong>Menu (⋮)</strong> at the top right.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  2
-                </span>
-                <span>
-                  Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  3
-                </span>
-                <span>
-                  Tap <strong>Install</strong> to add KRA PIN Checker to your phone app drawer.
-                </span>
-              </li>
-            </ol>
-          )}
-
-          {platform === 'ios' && (
-            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  1
-                </span>
-                <span>
-                  Open this page in <strong>Safari</strong> on your iPhone or iPad.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  2
-                </span>
-                <span>
-                  Tap the <Share className="w-3.5 h-3.5 inline text-[#0BA4DB]" />{' '}
-                  <strong>Share</strong> button at the bottom toolbar.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  3
-                </span>
-                <span>
-                  Scroll down, tap <PlusSquare className="w-3.5 h-3.5 inline text-emerald-400" />{' '}
-                  <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
-                </span>
-              </li>
-            </ol>
-          )}
-
-          {platform === 'desktop' && (
-            <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-slate-200">
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  1
-                </span>
-                <span>
-                  Open KRA PIN Checker in <strong>Chrome</strong> or <strong>Microsoft Edge</strong>.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  2
-                </span>
-                <span>
-                  Click the <strong>Install icon</strong> on the right side of your address bar.
-                </span>
-              </li>
-              <li className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-start gap-2.5">
-                <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0 text-[11px]">
-                  3
-                </span>
-                <span>
-                  Click <strong>Install</strong> to launch it in its own standalone desktop window.
-                </span>
-              </li>
-            </ol>
-          )}
+          {renderOSSteps(detectedOS)}
         </div>
       )}
     </div>

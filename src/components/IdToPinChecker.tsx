@@ -4,6 +4,8 @@ import { TaxpayerType, IdLookupResult, ApiSettings, CreditsSummary } from '../ty
 import { lookupIdToPin, KraAuthRequiredError, KraPaymentRequiredError } from '../services/kraApi';
 import { BrandWatermark } from './BrandWatermark';
 
+import { SmartToastItem } from './SmartToast';
+
 interface IdToPinCheckerProps {
   apiSettings: ApiSettings;
   onLogActivity: (mode: 'id' | 'pin' | 'station' | 'bulk', input: string, success: boolean, title?: string, detail?: string) => void;
@@ -11,6 +13,7 @@ interface IdToPinCheckerProps {
   onCreditsUpdated: (credits: CreditsSummary) => void;
   onRequireAuth: () => void;
   onRequirePayment: (credits?: CreditsSummary) => void;
+  onNotify: (toast: Omit<SmartToastItem, 'id'>) => void;
 }
 
 export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
@@ -20,6 +23,7 @@ export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
   onCreditsUpdated,
   onRequireAuth,
   onRequirePayment,
+  onNotify,
 }) => {
   const [taxpayerType, setTaxpayerType] = useState<TaxpayerType>('KE');
   const [idNumber, setIdNumber] = useState<string>('');
@@ -35,12 +39,27 @@ export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
     { code: 'COMP' as TaxpayerType, label: 'Company / Business', icon: Building2, desc: 'Registration / Certificate No.' },
   ];
 
+  const handleCopy = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    onNotify({
+      type: 'info',
+      title: 'KRA PIN Copied',
+      badge: text,
+      message: 'Copied to clipboard.',
+      durationMs: 3200,
+    });
+  };
+
   const handleLookup = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanId = idNumber.trim();
 
     if (!cleanId) {
-      setError('Please enter a valid National ID or registration number.');
+      const msg = 'Please enter a valid National ID or registration number.';
+      setError(msg);
+      onNotify({ type: 'warning', title: 'ID Required', message: msg });
       return;
     }
 
@@ -58,34 +77,58 @@ export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
         const msg = data.ErrorMessage || 'Record not found for this ID in KRA database.';
         setError(msg);
         onLogActivity('id', cleanId, false, 'ID to PIN Lookup Failed', msg);
+        onNotify({
+          type: 'error',
+          title: 'ID Lookup Failed',
+          badge: `ID: ${cleanId}`,
+          message: msg,
+        });
       } else if (data.TaxpayerPIN) {
         setResult(data);
         onLogActivity('id', cleanId, true, `PIN: ${data.TaxpayerPIN}`, data.TaxpayerName);
+        onNotify({
+          type: 'success',
+          title: 'KRA PIN Found',
+          badge: data.TaxpayerPIN,
+          message: `${data.TaxpayerName || 'Verified Taxpayer'} (ID ${data.TaxpayerID})`,
+          meta: data.StationName ? `Station: ${data.StationName}` : undefined,
+          actions: [
+            {
+              label: 'Copy PIN',
+              variant: 'primary',
+              onClick: () => handleCopy(data.TaxpayerPIN),
+            },
+            {
+              label: 'Verify PIN',
+              variant: 'secondary',
+              onClick: () => onSelectPinForVerify(data.TaxpayerPIN),
+            },
+          ],
+        });
       } else {
-        setError('Unexpected response from KRA gateway.');
+        const msg = 'Unexpected response from KRA gateway.';
+        setError(msg);
         onLogActivity('id', cleanId, false, 'Invalid Response', 'No PIN returned');
+        onNotify({ type: 'error', title: 'Lookup Failed', message: msg });
       }
     } catch (err: any) {
       if (err instanceof KraAuthRequiredError) {
         setError(err.message);
+        onNotify({ type: 'warning', title: 'Login or Pay KSh 10', message: err.message });
         onRequireAuth();
       } else if (err instanceof KraPaymentRequiredError) {
         setError(err.message);
+        onNotify({ type: 'warning', title: 'Checks Used Up', message: err.message });
         onRequirePayment(err.credits);
       } else {
         const msg = err.message || 'Failed to communicate with KRA gateway.';
         setError(msg);
         onLogActivity('id', cleanId, false, 'Error', msg);
+        onNotify({ type: 'error', title: 'Lookup Error', message: msg });
       }
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleClear = () => {

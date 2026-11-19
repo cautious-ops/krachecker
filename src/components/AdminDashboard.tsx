@@ -344,8 +344,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </h3>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span>Auth0 Login (AUTH0_DOMAIN / ID / SECRET)</span>
-                {setup.auth0Domain && setup.auth0ClientId && setup.auth0ClientSecret ? (
+                <span>Login Service (LOGIN_DOMAIN / ID / SECRET)</span>
+                {setup.loginDomain && setup.loginClientId && setup.loginClientSecret ? (
                   <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5" /> Ready
                   </span>

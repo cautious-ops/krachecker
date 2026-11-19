@@ -109,7 +109,7 @@ export const TabNavigation: React.FC<TabNavigationProps> = ({
       {/* Mobile Fixed Bottom App Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
       >
         <div className={`grid h-16 ${isAdmin ? 'grid-cols-6' : 'grid-cols-5'}`}>
           {tabs.map((tab) => {

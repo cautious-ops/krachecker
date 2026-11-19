@@ -49,10 +49,10 @@ export const ApiDocsAndSettingsModal: React.FC<ApiDocsAndSettingsModalProps> = (
   const initialEnvTemplate = `APP_URL="${window.location.origin}"
 APP_DOMAIN="${formData.domain || 'krachecker.mwashcyber.co.ke'}"
 
-# 1. Auth0 Keys (Required for user login + 10 free checks)
-AUTH0_DOMAIN="your-tenant.auth0.com"
-AUTH0_CLIENT_ID="your_auth0_client_id"
-AUTH0_CLIENT_SECRET="your_auth0_client_secret"
+# 1. Login Service Keys (Required for user login + 10 free checks)
+LOGIN_DOMAIN="your-login-domain.com"
+LOGIN_CLIENT_ID="your_login_client_id"
+LOGIN_CLIENT_SECRET="your_login_client_secret"
 SESSION_SECRET="replace_with_32_char_random_secret"
 
 # 2. Paystack Keys (Required for KSh 10/check & Clone License payments)
@@ -166,9 +166,9 @@ KRA_PIN_CONSUMER_SECRET=""
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <StatusRow label="Login Domain" envName="AUTH0_DOMAIN" ok={setup?.auth0Domain} />
-                  <StatusRow label="Login Client ID" envName="AUTH0_CLIENT_ID" ok={setup?.auth0ClientId} />
-                  <StatusRow label="Login Client Secret" envName="AUTH0_CLIENT_SECRET" ok={setup?.auth0ClientSecret} />
+                  <StatusRow label="Login Domain" envName="LOGIN_DOMAIN" ok={setup?.loginDomain} />
+                  <StatusRow label="Login Client ID" envName="LOGIN_CLIENT_ID" ok={setup?.loginClientId} />
+                  <StatusRow label="Login Client Secret" envName="LOGIN_CLIENT_SECRET" ok={setup?.loginClientSecret} />
                   <StatusRow label="Paystack Secret Key" envName="PAYSTACK_SECRET_KEY" ok={setup?.paystackSecretKey} />
                   <StatusRow label="Paystack Public Key" envName="PAYSTACK_PUBLIC_KEY" ok={setup?.paystackPublicKey} />
                   <StatusRow label="KRA ID & PIN Keys" envName="KRA_ID / KRA_PIN" ok={setup?.kraKeysSaved ?? true} />
@@ -261,7 +261,7 @@ KRA_PIN_CONSUMER_SECRET=""
                   <span>Multi-Domain Login &amp; Paystack Callback URLs</span>
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Add all of these comma-separated URLs to Auth0 &rarr; Application &rarr; Allowed Callback URLs so the same keys work seamlessly on AI Studio, Vercel, and your custom domain:
+                  Add all of these comma-separated URLs to your Login Provider &rarr; Application &rarr; Allowed Callback URLs so the same keys work seamlessly on AI Studio, Vercel, and your custom domain:
                 </p>
                 <div className="space-y-1.5 text-[11px]">
                   <div>

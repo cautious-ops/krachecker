@@ -73,7 +73,7 @@ export async function fetchCurrentSession(): Promise<{
   return data;
 }
 
-export async function getAuth0AuthorizeUrl(promptLogin = false): Promise<{
+export async function getLoginAuthorizeUrl(promptLogin = false): Promise<{
   url?: string;
   redirectUri: string;
   error?: string;

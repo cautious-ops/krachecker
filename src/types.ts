@@ -67,9 +67,9 @@ export interface AdminOverviewResponse {
   domain: string;
   runtime: string;
   setupStatus: {
-    auth0Domain: boolean;
-    auth0ClientId: boolean;
-    auth0ClientSecret: boolean;
+    loginDomain: boolean;
+    loginClientId: boolean;
+    loginClientSecret: boolean;
     paystackSecretKey: boolean;
     paystackPublicKey: boolean;
     kraKeysSaved: boolean;
@@ -94,16 +94,17 @@ export interface AdminOverviewResponse {
 }
 
 export interface PublicAuthConfig {
-  auth0Configured: boolean;
-  auth0Domain?: string | null;
+  loginConfigured: boolean;
+  loginDomain?: string | null;
   paystackConfigured: boolean;
   paystackPublicKey: string | null;
   callbackUrl?: string;
   paymentCallbackUrl?: string;
+  githubRepoUrl?: string | null;
   setupStatus?: {
-    auth0Domain: boolean;
-    auth0ClientId: boolean;
-    auth0ClientSecret: boolean;
+    loginDomain: boolean;
+    loginClientId: boolean;
+    loginClientSecret: boolean;
     paystackSecretKey: boolean;
     paystackPublicKey: boolean;
     kraKeysSaved: boolean;

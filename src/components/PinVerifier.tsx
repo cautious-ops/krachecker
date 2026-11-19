@@ -4,6 +4,8 @@ import { PinVerifyResult, ApiSettings, CreditsSummary } from '../types';
 import { verifyKraPin, KraAuthRequiredError, KraPaymentRequiredError } from '../services/kraApi';
 import { BrandWatermark } from './BrandWatermark';
 
+import { SmartToastItem } from './SmartToast';
+
 interface PinVerifierProps {
   initialPin?: string;
   apiSettings: ApiSettings;
@@ -11,6 +13,7 @@ interface PinVerifierProps {
   onCreditsUpdated: (credits: CreditsSummary) => void;
   onRequireAuth: () => void;
   onRequirePayment: (credits?: CreditsSummary) => void;
+  onNotify: (toast: Omit<SmartToastItem, 'id'>) => void;
 }
 
 export const PinVerifier: React.FC<PinVerifierProps> = ({
@@ -20,6 +23,7 @@ export const PinVerifier: React.FC<PinVerifierProps> = ({
   onCreditsUpdated,
   onRequireAuth,
   onRequirePayment,
+  onNotify,
 }) => {
   const [pin, setPin] = useState<string>(initialPin);
   const [loading, setLoading] = useState<boolean>(false);
@@ -34,16 +38,34 @@ export const PinVerifier: React.FC<PinVerifierProps> = ({
     }
   }, [initialPin]);
 
+  const handleCopy = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    onNotify({
+      type: 'info',
+      title: 'KRA PIN Copied',
+      badge: text,
+      message: 'Copied to clipboard.',
+      durationMs: 3200,
+    });
+  };
+
   const handleVerifyPin = async (pinToVerify?: string) => {
     const targetPin = (pinToVerify || pin).trim().toUpperCase();
 
     if (!targetPin) {
-      setError('Please enter a KRA PIN (e.g. A012345678Z).');
+      const msg = 'Please enter a KRA PIN (e.g. A012345678Z).';
+      setError(msg);
+      onNotify({ type: 'warning', title: 'KRA PIN Required', message: msg });
       return;
     }
 
     if (!/^[AP]\d{9}[A-Z]$/.test(targetPin)) {
-      setError('Invalid KRA PIN format. PIN must start with A (Individual) or P (Company), followed by 9 digits and 1 letter (e.g., A012345678Z).');
+      const msg =
+        'Invalid KRA PIN format. PIN must start with A (Individual) or P (Company), followed by 9 digits and 1 letter (e.g., A012345678Z).';
+      setError(msg);
+      onNotify({ type: 'warning', title: 'Invalid PIN Format', message: msg });
       return;
     }
 
@@ -61,31 +83,51 @@ export const PinVerifier: React.FC<PinVerifierProps> = ({
         const msg = data.Message || 'KRA PIN verification failed or PIN is not active.';
         setError(msg);
         onLogActivity('pin', targetPin, false, 'PIN Verification Failed', msg);
+        onNotify({
+          type: 'error',
+          title: 'PIN Not Active / Invalid',
+          badge: targetPin,
+          message: msg,
+        });
       } else {
         setResult(data);
         onLogActivity('pin', targetPin, true, `Status: ${data.StatusOfPIN}`, data.Name);
+        onNotify({
+          type: 'success',
+          title: `PIN Verified (${data.StatusOfPIN || 'Active'})`,
+          badge: data.KRAPIN,
+          message: `${data.Name} — ${data.TaxpayerType || 'Taxpayer'}`,
+          meta:
+            data.Obligations && data.Obligations.length > 0
+              ? `Obligations: ${data.Obligations.join(', ')}`
+              : undefined,
+          actions: [
+            {
+              label: 'Copy PIN',
+              variant: 'primary',
+              onClick: () => handleCopy(data.KRAPIN),
+            },
+          ],
+        });
       }
     } catch (err: any) {
       if (err instanceof KraAuthRequiredError) {
         setError(err.message);
+        onNotify({ type: 'warning', title: 'Login or Pay KSh 10', message: err.message });
         onRequireAuth();
       } else if (err instanceof KraPaymentRequiredError) {
         setError(err.message);
+        onNotify({ type: 'warning', title: 'Checks Used Up', message: err.message });
         onRequirePayment(err.credits);
       } else {
         const msg = err.message || 'Unable to connect to KRA verification gateway.';
         setError(msg);
         onLogActivity('pin', targetPin, false, 'Error', msg);
+        onNotify({ type: 'error', title: 'Verification Error', message: msg });
       }
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   return (

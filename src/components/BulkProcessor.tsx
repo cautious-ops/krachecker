@@ -4,6 +4,8 @@ import { TaxpayerType, BulkItemResult, ApiSettings, CreditsSummary } from '../ty
 import { lookupIdToPin, KraAuthRequiredError, KraPaymentRequiredError } from '../services/kraApi';
 import { exportBulkToCsv } from '../utils/exportUtils';
 
+import { SmartToastItem } from './SmartToast';
+
 interface BulkProcessorProps {
   apiSettings: ApiSettings;
   credits: CreditsSummary | null;
@@ -12,6 +14,7 @@ interface BulkProcessorProps {
   onCreditsUpdated: (credits: CreditsSummary) => void;
   onRequireAuth: () => void;
   onRequirePayment: (credits?: CreditsSummary) => void;
+  onNotify: (toast: Omit<SmartToastItem, 'id'>) => void;
 }
 
 export const BulkProcessor: React.FC<BulkProcessorProps> = ({
@@ -22,6 +25,7 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
   onCreditsUpdated,
   onRequireAuth,
   onRequirePayment,
+  onNotify,
 }) => {
   const [inputText, setInputText] = useState<string>('');
   const [taxpayerType, setTaxpayerType] = useState<TaxpayerType>('KE');
@@ -163,6 +167,12 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
         `Bulk Check Completed: ${successCount} Succeeded`,
         `${failCount} failed`
       );
+      onNotify({
+        type: successCount > 0 ? 'success' : 'error',
+        title: 'Bulk Check Finished',
+        badge: `${successCount}/${newResults.length} Found`,
+        message: `${successCount} PIN(s) retrieved, ${failCount} failed.`,
+      });
     }
   };
 
@@ -208,6 +218,12 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
     navigator.clipboard.writeText(validPins);
     setCopiedAll(true);
     setTimeout(() => setCopiedAll(false), 2000);
+    onNotify({
+      type: 'info',
+      title: 'Bulk Results Copied',
+      message: 'Valid KRA PINs copied to clipboard.',
+      durationMs: 3200,
+    });
   };
 
   const filteredResults = results.filter((r) => {

@@ -12,6 +12,8 @@ import {
   Globe,
   Download,
   Smartphone,
+  Rocket,
+  MessageCircle,
 } from 'lucide-react';
 import { AuthUser, PublicAuthConfig, SiteLicenseRecord } from '../types';
 import { initializeSiteLicensePayment, verifyPaystackPayment } from '../services/authAndBilling';
@@ -23,6 +25,8 @@ interface CloneLicenseModalProps {
   config: PublicAuthConfig | null;
   initialLicense?: SiteLicenseRecord | null;
 }
+
+const WHATSAPP_NUMBER = '254707637143';
 
 export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
   isOpen,
@@ -43,6 +47,8 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
   } | null>(null);
   const [issuedLicense, setIssuedLicense] = useState<SiteLicenseRecord | null>(initialLicense);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [copiedEnv, setCopiedEnv] = useState(false);
+  const [copiedCallbacks, setCopiedCallbacks] = useState(false);
 
   useEffect(() => {
     if (user?.email && !email) {
@@ -80,12 +86,19 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
 
     const inIframe = isRunningInIframe();
     const pendingPopup = inIframe
-      ? window.open('about:blank', 'kra_license_paystack_popup', 'width=540,height=720,scrollbars=yes,resizable=yes')
+      ? window.open(
+          'about:blank',
+          'kra_license_paystack_popup',
+          'width=540,height=720,scrollbars=yes,resizable=yes'
+        )
       : null;
 
     setLoading(true);
     try {
-      const res = await initializeSiteLicensePayment(cleanEmail, targetDomain.trim() || 'custom-domain');
+      const res = await initializeSiteLicensePayment(
+        cleanEmail,
+        targetDomain.trim() || 'your-domain.vercel.app'
+      );
       if (inIframe) {
         setPendingTx({
           reference: res.reference,
@@ -125,39 +138,64 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
     }
   };
 
-  const handleDownloadSetupBundle = () => {
-    if (!issuedLicense) return;
-    const content = `KRA PIN CHECKER — COMMERCIAL CLONE LICENSE & INITIAL SETUP KIT
-==================================================================
-License Key: ${issuedLicense.licenseKey}
-Licensed Email: ${issuedLicense.email}
-Target Domain: ${issuedLicense.targetDomain}
-Paystack Reference: ${issuedLicense.reference}
-Issued At: ${issuedLicense.createdAt}
+  const buildBuyerEnvBlock = (license: SiteLicenseRecord) => {
+    const cleanDomain = license.targetDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    return `APP_URL="https://${cleanDomain}"
+APP_DOMAIN="${cleanDomain}"
+ADMIN_EMAIL="${license.email}"
 
-INITIAL SETUP (.env)
---------------------
-Add these keys to your hosting environment variables (Vercel / Node / Docker):
-
-APP_URL="https://${issuedLicense.targetDomain}"
-APP_DOMAIN="${issuedLicense.targetDomain}"
-
-# 1. Auth0 Keys (for 10 Free Checks login)
-AUTH0_DOMAIN="your-tenant.auth0.com"
-AUTH0_CLIENT_ID="your_auth0_client_id"
-AUTH0_CLIENT_SECRET="your_auth0_client_secret"
+# 1. Login OAuth Keys (Gives your users 10 Free Checks)
+LOGIN_DOMAIN="your-login-domain.com"
+LOGIN_CLIENT_ID="your_login_client_id"
+LOGIN_CLIENT_SECRET="your_login_client_secret"
 SESSION_SECRET="replace_with_32_char_random_secret"
 
-# 2. Paystack Keys (for KSh 10/check & Clone License payments)
+# 2. Paystack Keys (Your M-Pesa / Card collections for KSh 10/check)
 PAYSTACK_SECRET_KEY="sk_live_your_paystack_secret_key"
 PAYSTACK_PUBLIC_KEY="pk_live_your_paystack_public_key"
 SITE_LICENSE_PRICE_KES="5000"
 
 # 3. KRA API Keys (Saved automatically — override only if using custom KRA app)
-KRA_ID_CONSUMER_KEY="saved_on_server"
-KRA_ID_CONSUMER_SECRET="saved_on_server"
-KRA_PIN_CONSUMER_KEY="saved_on_server"
-KRA_PIN_CONSUMER_SECRET="saved_on_server"
+KRA_API_BASE_URL="https://api.kra.go.ke"
+KRA_ID_CONSUMER_KEY=""
+KRA_ID_CONSUMER_SECRET=""
+KRA_PIN_CONSUMER_KEY=""
+KRA_PIN_CONSUMER_SECRET=""`;
+  };
+
+  const handleDownloadSetupBundle = () => {
+    if (!issuedLicense) return;
+    const cleanDomain = issuedLicense.targetDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    const content = `KRA PIN CHECKER — COMMERCIAL CLONE LICENSE & SELF-DEPLOY GUIDE
+===================================================================
+License Key: ${issuedLicense.licenseKey}
+Licensed Email: ${issuedLicense.email}
+Target Domain: ${cleanDomain}
+Paystack Reference: ${issuedLicense.reference}
+Issued At: ${issuedLicense.createdAt}
+
+HOW TO DEPLOY ON YOUR OWN (3 EASY STEPS)
+----------------------------------------
+Step 1: Deploy Project to Vercel
+  - Push or import the licensed KRA PIN Checker repository to GitHub.
+  - Go to https://vercel.com/new and import your repository.
+  - Framework Preset: Vite | Build Command: npm run build | Output Directory: dist
+
+Step 2: Paste Your Environment Variables in Vercel
+  Go to Vercel -> Project Settings -> Environment Variables and add:
+
+${buildBuyerEnvBlock(issuedLicense)}
+
+Step 3: Configure Callback URLs & Redeploy
+  - In your Login Provider -> Allowed Callback URLs:
+    https://${cleanDomain}/auth/callback
+  - In Paystack Dashboard -> Settings -> API Keys & Webhooks -> Callback URL:
+    https://${cleanDomain}/payment/callback
+  - Trigger "Redeploy" in Vercel so the environment variables activate.
+
+NEED ASSISTANCE?
+----------------
+WhatsApp Mwash Cyber Support (+254 707 637 143) with your License Key (${issuedLicense.licenseKey}) for done-for-you Vercel & custom domain setup.
 `;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -167,6 +205,22 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const cleanIssuedDomain = issuedLicense
+    ? issuedLicense.targetDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
+    : 'your-domain.vercel.app';
+
+  const vercelOneClickUrl = config?.githubRepoUrl
+    ? `https://vercel.com/new/clone?repository-url=${encodeURIComponent(config.githubRepoUrl)}&env=APP_URL,APP_DOMAIN,ADMIN_EMAIL,LOGIN_DOMAIN,LOGIN_CLIENT_ID,LOGIN_CLIENT_SECRET,PAYSTACK_SECRET_KEY,PAYSTACK_PUBLIC_KEY,SESSION_SECRET`
+    : 'https://vercel.com/new';
+
+  const whatsappHelpUrl = issuedLicense
+    ? `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+        `Hello Mwash Cyber, I purchased a KRA PIN Checker Clone License (${issuedLicense.licenseKey}) for domain "${cleanIssuedDomain}" (Email: ${issuedLicense.email}). Please assist with deployment / repo access.`
+      )}`
+    : `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+        'Hello Mwash Cyber, I would like more details about deploying my own copy of KRA PIN Checker.'
+      )}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
@@ -195,25 +249,27 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
           {/* Included Features */}
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-            <div className="font-bold text-slate-900 dark:text-white text-xs">
-              What&apos;s Included in the Clone License
+          {!issuedLicense && (
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+              <div className="font-bold text-slate-900 dark:text-white text-xs">
+                What&apos;s Included in Your Clone License
+              </div>
+              <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>Full KRA PIN Checker (ID-to-PIN, PIN Verification &amp; Bulk Excel Export)</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>Built-in Login (10 Free Checks) + Paystack KSh 10/check collections</span>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>Ready-made Vercel self-deploy kit + your own Admin dashboard &amp; domain</span>
+                </li>
+              </ul>
             </div>
-            <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-              <li className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Full KRA PIN Checker (ID-to-PIN, PIN Verification &amp; Bulk Excel Export)</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Built-in Login (10 Free Checks) + Paystack KSh 10/check monetization</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Ready for your own Paystack &amp; Login keys + custom domain deployment</span>
-              </li>
-            </ul>
-          </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 flex items-start gap-2">
@@ -223,39 +279,135 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
           )}
 
           {issuedLicense ? (
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
-              <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200 text-sm">
-                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                <span>Clone License Issued!</span>
+            <div className="space-y-3.5">
+              <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
+                <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200 text-sm">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  <span>Clone License Issued!</span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] text-slate-500 uppercase font-bold">License Key</div>
+                    <div className="font-mono font-black text-sm text-[#F6821F]">{issuedLicense.licenseKey}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(issuedLicense.licenseKey);
+                      setCopiedKey(true);
+                      setTimeout(() => setCopiedKey(false), 2000);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[10px] text-slate-500 uppercase font-bold">License Key</div>
-                  <div className="font-mono font-black text-sm text-[#F6821F]">{issuedLicense.licenseKey}</div>
+              {/* Post-Purchase Self-Deployment Guide */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                  <Rocket className="w-4 h-4 text-[#F6821F]" />
+                  <span>Deploy Your Own Copy (3-Step Self-Service)</span>
                 </div>
+
+                <ol className="space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <li className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <div className="space-y-1.5 flex-1">
+                      <div>
+                        <strong>Deploy on Vercel:</strong> Import the codebase into your Vercel account (Preset: <code className="font-mono">Vite</code>, Output: <code className="font-mono">dist</code>).
+                      </div>
+                      <a
+                        href={vercelOneClickUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white font-bold text-[11px]"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>{config?.githubRepoUrl ? '1-Click Deploy to Vercel' : 'Open Vercel New Project'}</span>
+                      </a>
+                    </div>
+                  </li>
+
+                  <li className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <div className="space-y-1.5 flex-1">
+                      <div>
+                        <strong>Add Your Env Keys:</strong> Paste your Paystack, Login &amp; Admin keys in Vercel &rarr; Environment Variables:
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(buildBuyerEnvBlock(issuedLicense));
+                          setCopiedEnv(true);
+                          setTimeout(() => setCopiedEnv(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-100 dark:bg-orange-950/50 text-[#F6821F] font-bold text-[11px] cursor-pointer"
+                      >
+                        {copiedEnv ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedEnv ? 'Env Vars Copied!' : 'Copy Ready-Made Vercel .env Keys'}</span>
+                      </button>
+                    </div>
+                  </li>
+
+                  <li className="flex items-start gap-2">
+                    <span className="w-5 h-5 rounded-full bg-[#F6821F] text-white font-bold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <div className="space-y-1.5 flex-1">
+                      <div>
+                        <strong>Whitelist Callbacks &amp; Redeploy:</strong> Add these URLs to your Login &amp; Paystack dashboards, then redeploy:
+                      </div>
+                      <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] space-y-0.5 break-all">
+                        <div>https://{cleanIssuedDomain}/auth/callback</div>
+                        <div>https://{cleanIssuedDomain}/payment/callback</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(
+                            `https://${cleanIssuedDomain}/auth/callback, https://${cleanIssuedDomain}/payment/callback`
+                          );
+                          setCopiedCallbacks(true);
+                          setTimeout(() => setCopiedCallbacks(false), 2000);
+                        }}
+                        className="text-[11px] font-bold text-[#F6821F] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedCallbacks ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedCallbacks ? 'Callbacks Copied' : 'Copy Callback URLs'}</span>
+                      </button>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(issuedLicense.licenseKey);
-                    setCopiedKey(true);
-                    setTimeout(() => setCopiedKey(false), 2000);
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold flex items-center gap-1 cursor-pointer"
+                  onClick={handleDownloadSetupBundle}
+                  className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedKey ? 'Copied' : 'Copy'}</span>
+                  <Download className="w-4 h-4" />
+                  <span>Download Deploy Kit (.txt)</span>
                 </button>
-              </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadSetupBundle}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download License &amp; Initial Setup Kit (.txt)</span>
-              </button>
+                <a
+                  href={whatsappHelpUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#1EB956] text-white font-bold flex items-center justify-center gap-2"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Request Setup Help</span>
+                </a>
+              </div>
             </div>
           ) : pendingTx ? (
             <div className="p-4 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-3">
@@ -264,7 +416,7 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
                 <span className="font-mono text-[10px] text-slate-500">{pendingTx.reference}</span>
               </div>
               <p className="text-[11px] text-sky-800 dark:text-sky-300">
-                Complete payment of <strong>KSh {pendingTx.amountKes.toLocaleString()}</strong> in Paystack to generate your commercial clone license key.
+                Complete payment of <strong>KSh {pendingTx.amountKes.toLocaleString()}</strong> in Paystack to generate your commercial clone license key and deploy kit.
               </p>
               <div className="flex flex-wrap gap-2">
                 <a
@@ -291,7 +443,7 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
             <form onSubmit={handleBuyLicense} className="space-y-3">
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-                  Your Email (For License Delivery)
+                  Your Email (For License &amp; Admin Access)
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

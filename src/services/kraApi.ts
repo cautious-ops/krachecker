@@ -71,7 +71,15 @@ export function saveApiSettings(settings: ApiSettings): void {
 }
 
 async function handleApiResponse<T extends { _sessionToken?: string }>(response: Response): Promise<T> {
-  const data = await response.json().catch(() => ({}));
+  const rawText = await response.text().catch(() => '');
+  let data: any = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = {};
+    }
+  }
 
   if (data._sessionToken) {
     setStoredSessionToken(data._sessionToken);
@@ -86,11 +94,18 @@ async function handleApiResponse<T extends { _sessionToken?: string }>(response:
   }
 
   if (!response.ok) {
-    throw new Error(data.error || data.message || `Server responded with status ${response.status}`);
+    const cleanTextFallback =
+      rawText && !rawText.trim().startsWith('<') ? rawText.trim().slice(0, 180) : '';
+    throw new Error(
+      data.message ||
+        data.error ||
+        cleanTextFallback ||
+        `Server responded with status ${response.status}`
+    );
   }
 
   if (data.error) {
-    throw new Error(data.error);
+    throw new Error(data.message || data.error);
   }
 
   return data as T;

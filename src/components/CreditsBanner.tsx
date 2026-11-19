@@ -37,7 +37,7 @@ export const CreditsBanner: React.FC<CreditsBannerProps> = ({
           <button
             type="button"
             onClick={onOpenAuth}
-            id="banner-auth0-signin-btn"
+            id="banner-login-signin-btn"
             className="px-3.5 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
           >
             <LogIn className="w-3.5 h-3.5" />
