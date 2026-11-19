@@ -1,11 +1,13 @@
-import { TaxpayerType, IdLookupResult, PinVerifyResult, StationLookupResult, ApiSettings, CreditsSummary } from '../types';
+import { TaxpayerType, IdLookupResult, PinVerifyResult, ApiSettings, CreditsSummary } from '../types';
 import { getAuthHeaders } from './authAndBilling';
 
-const SETTINGS_KEY = 'openkra_api_settings';
+const SETTINGS_KEY = 'kra_pin_checker_settings';
 
 export class KraAuthRequiredError extends Error {
   code = 'AUTH_REQUIRED' as const;
-  constructor(message = 'Please sign in with Auth0 to run KRA checks (10 free checks included).') {
+  constructor(
+    message = 'Please sign in with Auth0 (10 free checks) or pay KSh 10 per check via Paystack.'
+  ) {
     super(message);
     this.name = 'KraAuthRequiredError';
   }
@@ -15,7 +17,7 @@ export class KraPaymentRequiredError extends Error {
   code = 'PAYMENT_REQUIRED' as const;
   credits?: CreditsSummary;
   constructor(
-    message = 'Your 10 free checks are used up. Top up KSh 20 for 2 checks via Paystack to continue.',
+    message = 'All 10 free checks are used. Pay KSh 10 per check via Paystack to continue.',
     credits?: CreditsSummary
   ) {
     super(message);
@@ -38,7 +40,7 @@ export const DEFAULT_API_SETTINGS: ApiSettings = {
 
 export function getStoredApiSettings(): ApiSettings {
   try {
-    const data = localStorage.getItem(SETTINGS_KEY);
+    const data = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('openkra_api_settings');
     if (data) {
       const parsed = JSON.parse(data);
       return {
@@ -139,34 +141,4 @@ export async function verifyKraPin(
   });
 
   return handleApiResponse<PinVerifyResult>(response);
-}
-
-export async function lookupKraStation(
-  pinOrId: string,
-  settings?: ApiSettings,
-  inputType: 'pin' | 'id' = 'pin'
-): Promise<StationLookupResult> {
-  const currentSettings = settings || getStoredApiSettings();
-  const cleanInput = pinOrId.trim();
-
-  const isId = inputType === 'id' || /^\d{6,10}$/.test(cleanInput);
-
-  const response = await fetch('/api/kra/station-locator', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getAuthHeaders(),
-    },
-    credentials: 'include',
-    body: JSON.stringify({
-      ...(isId ? { idNumber: cleanInput } : { pin: cleanInput.toUpperCase() }),
-      mode: currentSettings.mode,
-      consumerKey: currentSettings.officeConsumerKey,
-      consumerSecret: currentSettings.officeConsumerSecret,
-      idConsumerKey: currentSettings.idConsumerKey,
-      idConsumerSecret: currentSettings.idConsumerSecret,
-    }),
-  });
-
-  return handleApiResponse<StationLookupResult>(response);
 }

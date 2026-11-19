@@ -1,7 +1,7 @@
 import React from 'react';
-import { CreditCard, CheckCircle, MapPin, Layers, History, Code2 } from 'lucide-react';
+import { CreditCard, CheckCircle, Layers, History, Code2 } from 'lucide-react';
 
-export type ActiveTab = 'id-lookup' | 'pin-verify' | 'station-locator' | 'bulk' | 'history' | 'docs';
+export type ActiveTab = 'id-lookup' | 'pin-verify' | 'bulk' | 'history' | 'docs';
 
 interface TabNavigationProps {
   activeTab: ActiveTab;
@@ -25,12 +25,6 @@ export const TabNavigation: React.FC<TabNavigationProps> = ({
       id: 'pin-verify' as ActiveTab,
       label: 'Verify PIN',
       icon: CheckCircle,
-      badge: null,
-    },
-    {
-      id: 'station-locator' as ActiveTab,
-      label: 'Tax Service Area',
-      icon: MapPin,
       badge: null,
     },
     {

@@ -16,7 +16,6 @@ export const ActivityHistory: React.FC<ActivityHistoryProps> = ({ logs, onClearL
 
   const idLookupsCount = logs.filter((l) => l.mode === 'id').length;
   const pinVerifiesCount = logs.filter((l) => l.mode === 'pin').length;
-  const stationLookupsCount = logs.filter((l) => l.mode === 'station').length;
   const bulkChecksCount = logs.filter((l) => l.mode === 'bulk').length;
 
   const getModeIcon = (mode: string) => {
@@ -70,13 +69,13 @@ export const ActivityHistory: React.FC<ActivityHistoryProps> = ({ logs, onClearL
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
           <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold block uppercase tracking-wider">
-            Stations & PINs
+            PIN & Bulk Checks
           </span>
           <span className="text-2xl md:text-3xl font-black text-blue-600 dark:text-blue-400 mt-1 block">
-            {stationLookupsCount + pinVerifiesCount}
+            {pinVerifiesCount + bulkChecksCount}
           </span>
           <span className="text-[11px] text-slate-400 mt-1 block">
-            {stationLookupsCount} TSO / {pinVerifiesCount} PIN
+            {pinVerifiesCount} PIN / {bulkChecksCount} Bulk
           </span>
         </div>
       </div>

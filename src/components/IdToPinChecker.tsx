@@ -8,7 +8,6 @@ interface IdToPinCheckerProps {
   apiSettings: ApiSettings;
   onLogActivity: (mode: 'id' | 'pin' | 'station' | 'bulk', input: string, success: boolean, title?: string, detail?: string) => void;
   onSelectPinForVerify: (pin: string) => void;
-  onSelectPinForStation: (pin: string) => void;
   onCreditsUpdated: (credits: CreditsSummary) => void;
   onRequireAuth: () => void;
   onRequirePayment: (credits?: CreditsSummary) => void;
@@ -18,7 +17,6 @@ export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
   apiSettings,
   onLogActivity,
   onSelectPinForVerify,
-  onSelectPinForStation,
   onCreditsUpdated,
   onRequireAuth,
   onRequirePayment,
@@ -336,14 +334,6 @@ export const IdToPinChecker: React.FC<IdToPinCheckerProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
             >
               <span>Verify PIN Obligations</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#F6821F]" />
-            </button>
-
-            <button
-              onClick={() => onSelectPinForStation(result.TaxpayerPIN)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-            >
-              <span>Locate Tax Service Office</span>
               <ArrowRight className="w-3.5 h-3.5 text-[#F6821F]" />
             </button>
           </div>

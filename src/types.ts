@@ -12,6 +12,7 @@ export interface CreditsSummary {
   totalRemaining: number;
   totalChecksUsed: number;
   freeAllowance: number;
+  isGuest?: boolean;
 }
 
 export interface AuthUser {
@@ -19,15 +20,27 @@ export interface AuthUser {
   email: string;
   name: string;
   picture?: string;
+  isGuest?: boolean;
+}
+
+export interface SiteLicenseRecord {
+  licenseKey: string;
+  reference: string;
+  email: string;
+  targetDomain: string;
+  amountKes: number;
+  createdAt: string;
 }
 
 export interface PaymentTransaction {
   reference: string;
   userSub: string;
   email: string;
-  packs: number;
+  purchaseType: 'checks' | 'site_license';
+  checksCount: number;
   amountKes: number;
-  checksToCredit: number;
+  targetDomain?: string;
+  licenseKey?: string;
   status: 'pending' | 'success' | 'failed';
   paystackStatus?: string;
   channel?: string;
@@ -42,10 +55,18 @@ export interface PublicAuthConfig {
   paystackPublicKey: string | null;
   callbackUrl: string;
   paymentCallbackUrl: string;
+  setupStatus: {
+    auth0Domain: boolean;
+    auth0ClientId: boolean;
+    auth0ClientSecret: boolean;
+    paystackSecretKey: boolean;
+    paystackPublicKey: boolean;
+    kraKeysSaved: boolean;
+  };
   pricing: {
     freeAllowance: number;
-    pricePerPackKes: number;
-    checksPerPack: number;
+    pricePerCheckKes: number;
+    siteLicensePriceKes: number;
     currency: string;
   };
 }
@@ -88,8 +109,6 @@ export interface StationLookupResult {
   phone?: string;
   status?: string;
   isSimulated?: boolean;
-  resolvedPin?: string;
-  _credits?: CreditsSummary;
 }
 
 export interface BulkItemResult {

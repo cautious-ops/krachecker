@@ -1,10 +1,10 @@
-import { AuthUser, CreditsSummary, PaymentTransaction, PublicAuthConfig } from '../types';
+import { AuthUser, CreditsSummary, PaymentTransaction, PublicAuthConfig, SiteLicenseRecord } from '../types';
 
-const SESSION_TOKEN_KEY = 'openkra_session_token';
+const SESSION_TOKEN_KEY = 'kra_checker_session_token';
 
 export function getStoredSessionToken(): string | null {
   try {
-    return localStorage.getItem(SESSION_TOKEN_KEY);
+    return localStorage.getItem(SESSION_TOKEN_KEY) || localStorage.getItem('openkra_session_token');
   } catch {
     return null;
   }
@@ -16,6 +16,7 @@ export function setStoredSessionToken(token: string | null): void {
       localStorage.setItem(SESSION_TOKEN_KEY, token);
     } else {
       localStorage.removeItem(SESSION_TOKEN_KEY);
+      localStorage.removeItem('openkra_session_token');
     }
   } catch {
     // Ignore storage failures
@@ -85,13 +86,16 @@ export async function logoutSession(): Promise<void> {
   }).catch(() => {});
 }
 
-export async function initializePaystackPayment(packs = 1): Promise<{
+export async function initializePaystackPayment(
+  checksCount = 1,
+  guestEmail?: string
+): Promise<{
   authorization_url: string;
   access_code: string;
   reference: string;
   amountKes: number;
-  checksToCredit: number;
-  packs: number;
+  checksCount: number;
+  isGuest: boolean;
 }> {
   const res = await fetch('/api/payments/paystack/initialize', {
     method: 'POST',
@@ -101,7 +105,8 @@ export async function initializePaystackPayment(packs = 1): Promise<{
     },
     credentials: 'include',
     body: JSON.stringify({
-      packs,
+      checksCount,
+      email: guestEmail,
       origin: window.location.origin,
     }),
   });
@@ -115,12 +120,49 @@ export async function initializePaystackPayment(packs = 1): Promise<{
   return data;
 }
 
+export async function initializeSiteLicensePayment(
+  email: string,
+  targetDomain: string
+): Promise<{
+  authorization_url: string;
+  access_code: string;
+  reference: string;
+  amountKes: number;
+  targetDomain: string;
+}> {
+  const res = await fetch('/api/payments/paystack/initialize-license', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    credentials: 'include',
+    body: JSON.stringify({
+      email,
+      targetDomain,
+      origin: window.location.origin,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err: any = new Error(data.message || 'Failed to initialize site license checkout.');
+    err.code = data.error;
+    throw err;
+  }
+  return data;
+}
+
 export async function verifyPaystackPayment(reference: string): Promise<{
   ok: boolean;
   alreadyProcessed?: boolean;
+  purchaseType?: 'checks' | 'site_license';
   checksAdded?: number;
   transaction?: PaymentTransaction;
-  credits?: CreditsSummary;
+  guestToken?: string;
+  user?: AuthUser | null;
+  credits?: CreditsSummary | null;
+  license?: SiteLicenseRecord;
   message?: string;
 }> {
   const res = await fetch('/api/payments/paystack/verify', {

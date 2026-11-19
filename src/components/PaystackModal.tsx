@@ -9,12 +9,14 @@ import {
   Receipt,
   Sparkles,
   Smartphone,
+  Mail,
 } from 'lucide-react';
 import { AuthUser, CreditsSummary, PaymentTransaction, PublicAuthConfig } from '../types';
 import {
   initializePaystackPayment,
   verifyPaystackPayment,
   fetchPaymentHistory,
+  setStoredSessionToken,
 } from '../services/authAndBilling';
 
 interface PaystackModalProps {
@@ -24,13 +26,14 @@ interface PaystackModalProps {
   credits: CreditsSummary | null;
   config: PublicAuthConfig | null;
   onCreditsUpdated: (credits: CreditsSummary, transactions?: PaymentTransaction[]) => void;
+  onSessionCreated: (user: AuthUser, credits: CreditsSummary) => void;
 }
 
-const PACK_OPTIONS = [
-  { packs: 1, checks: 2, amountKes: 20, label: 'Starter Pack', badge: 'KSh 20 for 2 Checks' },
-  { packs: 3, checks: 6, amountKes: 60, label: 'Standard', badge: '6 Checks' },
-  { packs: 5, checks: 10, amountKes: 100, label: 'Value Pack', badge: '10 Checks' },
-  { packs: 10, checks: 20, amountKes: 200, label: 'Bulk Pack', badge: '20 Checks' },
+const CHECK_PACKS = [
+  { checks: 1, amountKes: 10, label: 'Single Check', badge: 'KSh 10 / check' },
+  { checks: 2, amountKes: 20, label: 'Starter Pair', badge: '2 Checks' },
+  { checks: 5, amountKes: 50, label: 'Value Pack', badge: '5 Checks' },
+  { checks: 10, amountKes: 100, label: 'Pro Pack', badge: '10 Checks' },
 ];
 
 export const PaystackModal: React.FC<PaystackModalProps> = ({
@@ -40,8 +43,10 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
   credits,
   config,
   onCreditsUpdated,
+  onSessionCreated,
 }) => {
-  const [selectedPacks, setSelectedPacks] = useState<number>(1);
+  const [selectedChecks, setSelectedChecks] = useState<number>(1);
+  const [guestEmail, setGuestEmail] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -50,7 +55,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
     reference: string;
     authorization_url: string;
     amountKes: number;
-    checksToCredit: number;
+    checksCount: number;
   } | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
@@ -72,15 +77,22 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
       if (!origin.endsWith('.run.app') && !origin.includes('localhost') && origin !== window.location.origin) {
         return;
       }
-      if (event.data?.type === 'PAYSTACK_PAYMENT_SUCCESS') {
+      if (event.data?.type === 'PAYSTACK_PAYMENT_SUCCESS' && event.data?.purchaseType !== 'site_license') {
         setPendingTx(null);
         setError(null);
-        setSuccessNotice(
-          `Payment confirmed! +${event.data.checksAdded || selectedPacks * 2} checks credited to your account.`
-        );
-        if (event.data.credits) {
+        if (event.data.guestToken) {
+          setStoredSessionToken(event.data.guestToken);
+        }
+        if (event.data.user && event.data.credits) {
+          onSessionCreated(event.data.user, event.data.credits);
+        } else if (event.data.credits) {
           onCreditsUpdated(event.data.credits);
         }
+
+        setSuccessNotice(
+          `Payment confirmed! +${event.data.checksAdded || selectedChecks} check(s) credited to your balance.`
+        );
+
         fetchPaymentHistory()
           .then((d) => {
             setTransactions(d.transactions || []);
@@ -94,14 +106,12 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [isOpen, selectedPacks, onCreditsUpdated]);
+  }, [isOpen, selectedChecks, onCreditsUpdated, onSessionCreated]);
 
   if (!isOpen) return null;
 
-  const pricePerPack = config?.pricing?.pricePerPackKes ?? 20;
-  const checksPerPack = config?.pricing?.checksPerPack ?? 2;
-  const totalKes = selectedPacks * pricePerPack;
-  const totalChecks = selectedPacks * checksPerPack;
+  const pricePerCheck = config?.pricing?.pricePerCheckKes ?? 10;
+  const totalKes = selectedChecks * pricePerCheck;
 
   const openCheckoutPopup = (url: string) => {
     const width = 500;
@@ -110,26 +120,34 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
     const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
     const popup = window.open(
       url,
-      'openkra_paystack_checkout',
+      'kra_checker_paystack_checkout',
       `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
     );
     if (!popup) {
-      setError('Popup was blocked. Use the "Open Paystack Checkout" link below to complete payment.');
+      setError('Popup was blocked. Use the "Open Paystack Window" button below to complete payment.');
     }
   };
 
   const handleStartCheckout = async () => {
-    setLoading(true);
     setError(null);
     setSuccessNotice(null);
 
+    if (!user) {
+      const cleanEmail = guestEmail.trim();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError('Please enter your email address for the Paystack receipt before paying.');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
-      const data = await initializePaystackPayment(selectedPacks);
+      const data = await initializePaystackPayment(selectedChecks, user ? undefined : guestEmail.trim());
       setPendingTx({
         reference: data.reference,
         authorization_url: data.authorization_url,
         amountKes: data.amountKes,
-        checksToCredit: data.checksToCredit,
+        checksCount: data.checksCount,
       });
       openCheckoutPopup(data.authorization_url);
     } catch (err: any) {
@@ -147,13 +165,18 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
     try {
       const res = await verifyPaystackPayment(pendingTx.reference);
       if (res.ok) {
-        setSuccessNotice(
-          `Payment verified! +${res.checksAdded || pendingTx.checksToCredit} checks added to your balance.`
-        );
-        setPendingTx(null);
-        if (res.credits) {
+        if (res.guestToken) {
+          setStoredSessionToken(res.guestToken);
+        }
+        if (res.user && res.credits) {
+          onSessionCreated(res.user, res.credits);
+        } else if (res.credits) {
           onCreditsUpdated(res.credits);
         }
+        setSuccessNotice(
+          `Payment verified! +${res.checksAdded || pendingTx.checksCount} check(s) added to your balance.`
+        );
+        setPendingTx(null);
         fetchPaymentHistory()
           .then((d) => {
             setTransactions(d.transactions || []);
@@ -178,9 +201,11 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold leading-tight">Buy Check Credits via Paystack</h3>
+              <h3 className="text-lg font-bold leading-tight">
+                {user ? 'Buy Checks via Paystack' : 'Paid Check Pass — KSh 10 / Check'}
+              </h3>
               <p className="text-xs text-white/90">
-                KSh {pricePerPack} for {checksPerPack} checks • M-Pesa, Visa & Mastercard
+                Only KSh {pricePerCheck} per check • M-Pesa, Visa &amp; Mastercard
               </p>
             </div>
           </div>
@@ -203,35 +228,38 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                 : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Top Up Checks
+            Buy Checks
           </button>
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`px-3 py-2 border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
-              activeTab === 'history'
-                ? 'border-[#0BA4DB] text-[#0BA4DB]'
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>Receipts ({transactions.length})</span>
-          </button>
+          {user && (
+            <button
+              onClick={() => setActiveTab('history')}
+              className={`px-3 py-2 border-b-2 transition-all cursor-pointer flex items-center gap-1.5 ${
+                activeTab === 'history'
+                  ? 'border-[#0BA4DB] text-[#0BA4DB]'
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Receipts ({transactions.length})</span>
+            </button>
+          )}
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
           {/* Current Balance Strip */}
-          {credits && (
+          {user && credits && (
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
               <div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Signed in as <strong className="text-slate-800 dark:text-slate-200">{user?.email}</strong>
+                  {user.isGuest ? 'Paid Pass' : 'Signed in as'}{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong>
                 </div>
                 <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
-                  {credits.totalRemaining} Checks Remaining
+                  {credits.totalRemaining} Check{credits.totalRemaining === 1 ? '' : 's'} Remaining
                 </div>
               </div>
               <div className="text-right text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                <div>Free: {credits.freeChecksRemaining}/{credits.freeAllowance}</div>
+                {!user.isGuest && <div>Free: {credits.freeChecksRemaining}/{credits.freeAllowance}</div>}
                 <div>Paid: {credits.paidChecksRemaining}</div>
               </div>
             </div>
@@ -246,7 +274,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                   onClick={onClose}
                   className="text-xs font-bold underline text-emerald-700 dark:text-emerald-300 cursor-pointer"
                 >
-                  Return to OpenKRA Checker →
+                  Return to KRA PIN Checker →
                 </button>
               </div>
             </div>
@@ -267,25 +295,45 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                     Paystack Secret Key Required
                   </div>
                   <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                    Set <code className="font-mono font-bold">PAYSTACK_SECRET_KEY</code> (from your Paystack Dashboard) in server environment variables to process KES payments.
+                    Add <code className="font-mono font-bold">PAYSTACK_SECRET_KEY</code> in your server environment variables (see API &amp; Setup tab) to accept KES payments.
                   </p>
+                </div>
+              )}
+
+              {/* Guest email input when not logged in with Auth0 */}
+              {!user && !pendingTx && (
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+                    Your Email (For Paystack Receipt &amp; Check Pass)
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#0BA4DB]"
+                    />
+                  </div>
                 </div>
               )}
 
               {/* Pack Selector */}
               <div>
                 <label className="block font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
-                  Select Check Bundle (KSh {pricePerPack} per {checksPerPack} Checks)
+                  Choose Checks (KSh {pricePerCheck} per Check)
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
-                  {PACK_OPTIONS.map((opt) => {
-                    const isSelected = selectedPacks === opt.packs;
+                  {CHECK_PACKS.map((opt) => {
+                    const isSelected = selectedChecks === opt.checks;
+                    const amountKes = opt.checks * pricePerCheck;
                     return (
                       <button
-                        key={opt.packs}
+                        key={opt.checks}
                         type="button"
                         disabled={Boolean(pendingTx)}
-                        onClick={() => setSelectedPacks(opt.packs)}
+                        onClick={() => setSelectedChecks(opt.checks)}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           isSelected
                             ? 'border-[#0BA4DB] bg-sky-50/70 dark:bg-sky-950/30 ring-2 ring-[#0BA4DB]/25'
@@ -294,19 +342,19 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="font-bold text-slate-900 dark:text-white text-sm">
-                            {opt.checks} Checks
+                            {opt.checks} Check{opt.checks === 1 ? '' : 's'}
                           </span>
-                          {opt.packs === 1 && (
+                          {opt.checks === 1 && (
                             <span className="px-1.5 py-0.5 rounded bg-[#F6821F]/15 text-[#F6821F] text-[10px] font-bold">
-                              Base Rate
+                              Pay-Per-Check
                             </span>
                           )}
                         </div>
                         <div className="text-base font-black text-[#0BA4DB]">
-                          KSh {opt.amountKes}
+                          KSh {amountKes}
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {opt.label} • KSh 10 / check
+                          {opt.label} • KSh {pricePerCheck} / check
                         </div>
                       </button>
                     );
@@ -320,7 +368,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-[#0BA4DB]" />
-                      <span>Checkout Initialized</span>
+                      <span>Checkout Ready</span>
                     </span>
                     <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 text-slate-600 dark:text-slate-300">
                       {pendingTx.reference}
@@ -328,7 +376,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                   </div>
                   <p className="text-[11px] text-sky-800 dark:text-sky-300">
                     Complete payment of <strong>KSh {pendingTx.amountKes}</strong> for{' '}
-                    <strong>{pendingTx.checksToCredit} checks</strong> in the Paystack window (M-Pesa STK Push or Card).
+                    <strong>{pendingTx.checksCount} check(s)</strong> in Paystack (M-Pesa STK Push or Card).
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -367,7 +415,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                     <>
                       <Smartphone className="w-4 h-4" />
                       <span>
-                        Pay KSh {totalKes} for {totalChecks} Checks via Paystack
+                        Pay KSh {totalKes} for {selectedChecks} Check{selectedChecks === 1 ? '' : 's'} via Paystack
                       </span>
                     </>
                   )}
@@ -375,7 +423,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
               )}
 
               <div className="text-center text-[11px] text-slate-500 dark:text-slate-400">
-                Secured by Paystack • Credits never expire and stack onto your account balance.
+                Secured by Paystack • M-Pesa &amp; Cards accepted • Credits stack onto your session.
               </div>
             </>
           ) : (
@@ -392,7 +440,10 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                   >
                     <div>
                       <div className="font-bold text-slate-900 dark:text-white">
-                        +{tx.checksToCredit} Check Credits — KSh {tx.amountKes}
+                        {tx.purchaseType === 'site_license'
+                          ? `Clone License (${tx.targetDomain || 'Site'})`
+                          : `+${tx.checksCount} Check(s)`}{' '}
+                        — KSh {tx.amountKes}
                       </div>
                       <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                         {tx.reference} {tx.channel ? `• ${tx.channel}` : ''}

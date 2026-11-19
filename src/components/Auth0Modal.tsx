@@ -6,6 +6,7 @@ import { getAuth0AuthorizeUrl } from '../services/authAndBilling';
 interface Auth0ModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSwitchToPaystack: () => void;
   config: PublicAuthConfig | null;
   authError: string | null;
   onClearError: () => void;
@@ -14,6 +15,7 @@ interface Auth0ModalProps {
 export const Auth0Modal: React.FC<Auth0ModalProps> = ({
   isOpen,
   onClose,
+  onSwitchToPaystack,
   config,
   authError,
   onClearError,
@@ -26,6 +28,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
 
   const currentOriginCallback = `${window.location.origin}/auth/callback`;
   const combinedError = localError || authError;
+  const pricePerCheck = config?.pricing?.pricePerCheckKes ?? 10;
 
   const handleContinueWithAuth0 = async () => {
     setLoading(true);
@@ -37,7 +40,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
       if (!res.url) {
         setLocalError(
           res.message ||
-            'Auth0 is not configured on the server. Set AUTH0_DOMAIN, AUTH0_CLIENT_ID, and AUTH0_CLIENT_SECRET.'
+            'Auth0 keys (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not configured on the server yet.'
         );
         setLoading(false);
         return;
@@ -50,7 +53,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
 
       const popup = window.open(
         res.url,
-        'openkra_auth0_login',
+        'kra_checker_auth0_login',
         `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
       );
 
@@ -80,8 +83,8 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold leading-tight">Sign in with Auth0</h3>
-              <p className="text-xs text-white/90">Unlock 10 free KRA PIN & TSO checks</p>
+              <h3 className="text-lg font-bold leading-tight">Sign in to KRA PIN Checker</h3>
+              <p className="text-xs text-white/90">Sign in with Auth0 or pay KSh {pricePerCheck} per check</p>
             </div>
           </div>
           <button
@@ -94,25 +97,25 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          {/* Benefits Summary */}
+          {/* Two Ways to Check */}
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50">
               <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 mb-1">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>10 Free Checks</span>
+                <span>Auth0: 10 Free</span>
               </div>
               <p className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80">
-                Included automatically when you sign in for the first time.
+                Sign in with Auth0 to get 10 free checks. After 10, pay KSh {pricePerCheck}/check.
               </p>
             </div>
 
-            <div className="p-3 rounded-xl bg-orange-50 dark:bg-orange-950/30 border border-orange-200/70 dark:border-orange-900/50">
-              <div className="flex items-center gap-1.5 font-bold text-[#F6821F] mb-1">
+            <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-900/50">
+              <div className="flex items-center gap-1.5 font-bold text-[#0BA4DB] mb-1">
                 <CreditCard className="w-3.5 h-3.5" />
-                <span>KSh 20 / 2 Checks</span>
+                <span>Guest: KSh {pricePerCheck}/check</span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                Top up anytime via Paystack (M-Pesa or Card) after 10 checks.
+                Prefer not to log in? Pay KSh {pricePerCheck} per check directly via Paystack.
               </p>
             </div>
           </div>
@@ -125,40 +128,55 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
           )}
 
           {config && !config.auth0Configured && (
-            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs space-y-2">
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs space-y-1.5">
               <div className="font-bold text-amber-900 dark:text-amber-200">
-                Auth0 Environment Setup Needed
+                Initial Auth0 Setup Required
               </div>
               <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                Configure <code className="font-mono font-bold">AUTH0_DOMAIN</code>,{' '}
+                Add <code className="font-mono font-bold">AUTH0_DOMAIN</code>,{' '}
                 <code className="font-mono font-bold">AUTH0_CLIENT_ID</code>, and{' '}
-                <code className="font-mono font-bold">AUTH0_CLIENT_SECRET</code> in your server environment variables.
+                <code className="font-mono font-bold">AUTH0_CLIENT_SECRET</code> in your server environment variables (see API &amp; Setup tab).
               </p>
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleContinueWithAuth0}
-            disabled={loading}
-            id="auth0-continue-btn"
-            className="w-full py-3 px-5 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 transition-all cursor-pointer"
-          >
-            {loading ? (
-              <>
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Opening Auth0 Login...</span>
-              </>
-            ) : (
-              <>
-                <LogIn className="w-4 h-4" />
-                <span>
-                  Continue with Auth0{config?.auth0Domain ? ` (${config.auth0Domain})` : ''}
-                </span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-              </>
-            )}
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleContinueWithAuth0}
+              disabled={loading}
+              id="auth0-continue-btn"
+              className="w-full py-3 px-5 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 transition-all cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span>Opening Auth0 Login...</span>
+                </>
+              ) : (
+                <>
+                  <LogIn className="w-4 h-4" />
+                  <span>
+                    Sign In with Auth0 (10 Free Checks)
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onSwitchToPaystack();
+              }}
+              id="auth0-switch-paystack-btn"
+              className="w-full py-2.5 px-5 rounded-xl bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800 text-[#098EC0] dark:text-sky-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Skip Login — Pay KSh {pricePerCheck} per Check via Paystack</span>
+            </button>
+          </div>
 
           {/* Callback URL Reference for Auth0 Dashboard */}
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">

@@ -6,13 +6,13 @@ import { createServer as createViteServer } from 'vite';
 import {
   generateDeterministicTaxpayer,
   generateDeterministicPinVerification,
-  generateDeterministicStation,
 } from './src/utils/kraMockData';
 import {
-  PRICE_PER_PACK_KES,
-  CHECKS_PER_PACK,
+  PRICE_PER_CHECK_KES,
   FREE_CHECKS_ALLOWANCE,
+  SITE_LICENSE_PRICE_KES,
   upsertAuth0User,
+  ensureGuestUser,
   getUserBySub,
   getUserCreditsSummary,
   consumeCheckCredit,
@@ -37,14 +37,12 @@ const PORT = 3000;
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Default KRA credentials (can be overridden via environment variables or request payload)
+// Saved KRA gateway credentials (can be overridden via environment variables)
 const DEFAULT_KEYS = {
   ID_KEY: process.env.KRA_ID_CONSUMER_KEY || 'coj6mZALLuwJXAHNcZ3nXKxCdymRndlMoQoxX7YmAJWDnZ5w',
   ID_SECRET: process.env.KRA_ID_CONSUMER_SECRET || 'cCjQ6zoDwQBjRMdQ1A3ZHq79HvCjDkULMsq40U3PfAUdHgEQfISAMIZqZTZPGodZ',
   PIN_KEY: process.env.KRA_PIN_CONSUMER_KEY || 'lCogU8wvW7EcjFdCTWt6xZGtLCZIpyi50fAIBIjUUZ9rwfBj',
   PIN_SECRET: process.env.KRA_PIN_CONSUMER_SECRET || 'gvXDXZJRKmNqWqrte4NrQAaG0ibxogvhoRTsHMv8CHrqShKbjKoWvz0VkxJ3nlwt',
-  OFFICE_KEY: process.env.KRA_OFFICE_CONSUMER_KEY || 'wGfmzC7zmNntk1aMZFaJ7oHsh76DIlRyKvRlwZKfS3202VZQ',
-  OFFICE_SECRET: process.env.KRA_OFFICE_CONSUMER_SECRET || 'A7WdLmgDOlxoenjYdIjUYjyFXxToBLjWXoyVQts6zlkGxiQoZ9GMWHIs9vpPt0Ga',
   DOMAIN: process.env.APP_DOMAIN || 'krachecker.mwashcyber.co.ke',
   APP_URL: process.env.APP_URL || 'http://localhost:3000',
 };
@@ -125,7 +123,7 @@ function decodeJwtPayload(jwt: string): Record<string, any> | null {
   }
 }
 
-// Memory token cache for KRA OAuth: { [cacheKey: string]: { token: string, expiresAt: number } }
+// Memory token cache for KRA OAuth
 const tokenCache: Record<string, { token: string; expiresAt: number }> = {};
 
 async function getKraAccessToken(consumerKey?: string, consumerSecret?: string): Promise<string | null> {
@@ -181,7 +179,7 @@ function requireAuthenticatedUser(req: express.Request, res: express.Response) {
   if (!session) {
     res.status(401).json({
       error: 'AUTH_REQUIRED',
-      message: 'Please sign in with Auth0 to continue. New accounts include 10 free checks.',
+      message: 'Please sign in with Auth0 (10 free checks) or pay KSh 10 per check via Paystack.',
     });
     return null;
   }
@@ -190,7 +188,7 @@ function requireAuthenticatedUser(req: express.Request, res: express.Response) {
   if (!user) {
     res.status(401).json({
       error: 'AUTH_REQUIRED',
-      message: 'Your session expired or account was not found. Please sign in again with Auth0.',
+      message: 'Your session expired. Sign in with Auth0 or pay KSh 10 per check to continue.',
     });
     return null;
   }
@@ -201,7 +199,7 @@ function requireAuthenticatedUser(req: express.Request, res: express.Response) {
 function requireCheckCredits(userSub: string, res: express.Response) {
   const user = getUserBySub(userSub);
   if (!user) {
-    res.status(401).json({ error: 'AUTH_REQUIRED', message: 'Please sign in with Auth0.' });
+    res.status(401).json({ error: 'AUTH_REQUIRED', message: 'Please sign in with Auth0 or pay to check.' });
     return null;
   }
 
@@ -209,7 +207,9 @@ function requireCheckCredits(userSub: string, res: express.Response) {
   if (summary.totalRemaining < 1) {
     res.status(402).json({
       error: 'PAYMENT_REQUIRED',
-      message: `You have used all ${FREE_CHECKS_ALLOWANCE} free checks. Purchase 2 checks for KSh ${PRICE_PER_PACK_KES} via Paystack to continue.`,
+      message: user.isGuest
+        ? `Your paid check pass is used up. Pay KSh ${PRICE_PER_CHECK_KES} per check via Paystack to continue.`
+        : `All ${FREE_CHECKS_ALLOWANCE} free checks are used. Purchase extra checks at KSh ${PRICE_PER_CHECK_KES} per check via Paystack.`,
       credits: summary,
     });
     return null;
@@ -223,9 +223,9 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
-    service: 'OpenKRA PIN & Tax Service Area Gateway',
+    service: 'KRA PIN Checker Gateway',
     domain: DEFAULT_KEYS.DOMAIN,
-    version: '1.1.0',
+    version: '1.2.0',
   });
 });
 
@@ -242,10 +242,18 @@ app.get('/api/auth/config', (req, res) => {
     paystackPublicKey: paystack.publicKey || null,
     callbackUrl: `${appUrl}/auth/callback`,
     paymentCallbackUrl: `${appUrl}/payment/callback`,
+    setupStatus: {
+      auth0Domain: Boolean(auth0.domain),
+      auth0ClientId: Boolean(auth0.clientId),
+      auth0ClientSecret: Boolean(auth0.clientSecret),
+      paystackSecretKey: Boolean(paystack.secretKey),
+      paystackPublicKey: Boolean(paystack.publicKey),
+      kraKeysSaved: Boolean(DEFAULT_KEYS.ID_KEY && DEFAULT_KEYS.PIN_KEY),
+    },
     pricing: {
       freeAllowance: FREE_CHECKS_ALLOWANCE,
-      pricePerPackKes: PRICE_PER_PACK_KES,
-      checksPerPack: CHECKS_PER_PACK,
+      pricePerCheckKes: PRICE_PER_CHECK_KES,
+      siteLicensePriceKes: SITE_LICENSE_PRICE_KES,
       currency: 'KES',
     },
   });
@@ -261,7 +269,7 @@ app.get('/api/auth/url', (req, res) => {
     return res.status(503).json({
       error: 'AUTH0_NOT_CONFIGURED',
       message:
-        'Auth0 environment variables (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not configured on the server.',
+        'Auth0 keys (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not set in environment variables yet.',
       redirectUri,
     });
   }
@@ -286,7 +294,7 @@ app.get('/api/auth/url', (req, res) => {
   return res.json({ url, redirectUri });
 });
 
-// Auth0 OAuth Callback (handles both /auth/callback and /auth/callback/)
+// Auth0 OAuth Callback
 const handleAuth0Callback: express.RequestHandler = async (req, res) => {
   const { code, state, error, error_description } = req.query as Record<string, string | undefined>;
 
@@ -294,7 +302,7 @@ const handleAuth0Callback: express.RequestHandler = async (req, res) => {
     const safeMsg = escapeHtml(message);
     return res.status(400).send(`<!doctype html>
 <html>
-  <head><meta charset="utf-8"><title>Auth0 Login Error</title></head>
+  <head><meta charset="utf-8"><title>Auth0 Login Error - KRA PIN Checker</title></head>
   <body style="font-family: system-ui, sans-serif; padding: 32px; background: #0f172a; color: #f8fafc; text-align: center;">
     <h2 style="color: #f87171;">Sign-in Failed</h2>
     <p style="color: #cbd5e1; max-width: 420px; margin: 12px auto;">${safeMsg}</p>
@@ -350,7 +358,6 @@ const handleAuth0Callback: express.RequestHandler = async (req, res) => {
 
     let profile: Record<string, any> | null = null;
 
-    // Fetch Auth0 /userinfo
     try {
       const userInfoRes = await fetch(`https://${auth0.domain}/userinfo`, {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
@@ -390,16 +397,17 @@ const handleAuth0Callback: express.RequestHandler = async (req, res) => {
         email: user.email,
         name: user.name,
         picture: user.picture,
+        isGuest: false,
       },
       credits,
     };
 
     return res.send(`<!doctype html>
 <html>
-  <head><meta charset="utf-8"><title>Signed In - OpenKRA</title></head>
+  <head><meta charset="utf-8"><title>Signed In - KRA PIN Checker</title></head>
   <body style="font-family: system-ui, sans-serif; padding: 32px; background: #0f172a; color: #f8fafc; text-align: center;">
     <h2 style="color: #34d399;">Authentication Successful</h2>
-    <p style="color: #cbd5e1;">Signing you into OpenKRA... This window will close automatically.</p>
+    <p style="color: #cbd5e1;">Signing you into KRA PIN Checker... This window will close automatically.</p>
     <script>
       (function () {
         var payload = ${JSON.stringify(payload)};
@@ -408,7 +416,7 @@ const handleAuth0Callback: express.RequestHandler = async (req, res) => {
           window.close();
         } else {
           try {
-            localStorage.setItem('openkra_session_token', payload.token);
+            localStorage.setItem('kra_checker_session_token', payload.token);
           } catch (e) {}
           window.location.href = '/';
         }
@@ -424,7 +432,7 @@ const handleAuth0Callback: express.RequestHandler = async (req, res) => {
 
 app.get(['/auth/callback', '/auth/callback/'], handleAuth0Callback);
 
-// Current authenticated user + credits + payment history
+// Current session (Auth0 user OR Paid Check Guest Pass)
 app.get('/api/auth/me', (req, res) => {
   const session = extractSessionFromRequest(req);
   if (!session) {
@@ -443,6 +451,7 @@ app.get('/api/auth/me', (req, res) => {
       email: user.email,
       name: user.name,
       picture: user.picture,
+      isGuest: Boolean(user.isGuest),
     },
     credits: getUserCreditsSummary(user),
     transactions: getUserTransactions(user.sub),
@@ -489,26 +498,41 @@ async function verifyPaystackReference(reference: string) {
 
   const existingTx = getTransaction(reference);
   const metadata = txData.metadata || {};
-  const packs = Number(metadata.packs || existingTx?.packs || 1);
-  const expectedAmountSubunits = (existingTx ? existingTx.amountKes : packs * PRICE_PER_PACK_KES) * 100;
+  const purchaseType: 'checks' | 'site_license' =
+    existingTx?.purchaseType || metadata.purchaseType || 'checks';
+
+  const checksCount =
+    purchaseType === 'checks'
+      ? existingTx?.checksCount || Number(metadata.checksCount || 1)
+      : 0;
+
+  const expectedAmountKes =
+    existingTx?.amountKes ||
+    (purchaseType === 'site_license' ? SITE_LICENSE_PRICE_KES : checksCount * PRICE_PER_CHECK_KES);
 
   if (txData.currency && txData.currency !== 'KES') {
     throw new Error(`Invalid currency ${txData.currency}. Expected KES.`);
   }
 
-  if (Number(txData.amount) < expectedAmountSubunits) {
-    throw new Error('Paid amount is less than the required KSh package total.');
+  if (Number(txData.amount) < expectedAmountKes * 100) {
+    throw new Error('Paid amount is less than the required KES total.');
   }
 
   const result = markTransactionVerified(reference, {
     userSub: existingTx?.userSub || metadata.userSub,
     email: txData.customer?.email || existingTx?.email,
+    purchaseType,
     amountKes: Number(txData.amount) / 100,
-    checksToCredit: existingTx?.checksToCredit || Number(metadata.checks || packs * CHECKS_PER_PACK),
-    packs,
+    checksCount,
+    targetDomain: existingTx?.targetDomain || metadata.targetDomain,
     paystackStatus: txData.status,
     channel: txData.channel,
   });
+
+  let issuedToken: string | undefined;
+  if (result.user && result.user.isGuest) {
+    issuedToken = createSessionToken(result.user.sub, result.user.email);
+  }
 
   return {
     paid: true,
@@ -516,32 +540,48 @@ async function verifyPaystackReference(reference: string) {
     transaction: result.transaction,
     user: result.user,
     credits: result.user ? getUserCreditsSummary(result.user) : null,
+    license: result.license,
+    guestToken: issuedToken,
   };
 }
 
-// Initialize Paystack checkout (KSh 20 for 2 checks per pack)
+// Initialize Paystack checkout for Check Credits (KSh 10 per check; works for Auth0 users AND Guest Paid Check)
 app.post('/api/payments/paystack/initialize', async (req, res) => {
-  const user = requireAuthenticatedUser(req, res);
-  if (!user) return;
-
   const paystack = getPaystackConfig();
   if (!paystack.configured) {
     return res.status(503).json({
       error: 'PAYSTACK_NOT_CONFIGURED',
       message:
-        'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured on the server. Add it in your environment variables to accept live or test payments.',
+        'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured in server environment variables.',
     });
   }
 
-  const requestedPacks = parseInt(String(req.body?.packs ?? 1), 10);
-  const packs = Number.isFinite(requestedPacks) && requestedPacks >= 1 && requestedPacks <= 50 ? requestedPacks : 1;
-  const amountKes = packs * PRICE_PER_PACK_KES;
+  const session = extractSessionFromRequest(req);
+  let user = session ? getUserBySub(session.sub) : null;
+
+  const guestEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  if (!user) {
+    if (!guestEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+      return res.status(400).json({
+        error: 'EMAIL_REQUIRED',
+        message: 'Enter a valid email address for your Paystack receipt to pay KSh 10 per check.',
+      });
+    }
+    const guestSub = `guest:${crypto.randomBytes(8).toString('hex')}`;
+    user = ensureGuestUser(guestSub, guestEmail);
+  }
+
+  const requestedChecks = parseInt(String(req.body?.checksCount ?? 1), 10);
+  const checksCount =
+    Number.isFinite(requestedChecks) && requestedChecks >= 1 && requestedChecks <= 200
+      ? requestedChecks
+      : 1;
+  const amountKes = checksCount * PRICE_PER_CHECK_KES;
   const amountSubunits = amountKes * 100;
-  const checksToCredit = packs * CHECKS_PER_PACK;
 
   const baseOrigin = resolveBaseOrigin(req.body?.origin);
   const callbackUrl = `${baseOrigin}/payment/callback`;
-  const reference = `OKRA-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const reference = `KPC-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
   try {
     const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
@@ -558,11 +598,12 @@ app.post('/api/payments/paystack/initialize', async (req, res) => {
         callback_url: callbackUrl,
         channels: ['mobile_money', 'card', 'bank'],
         metadata: {
+          purchaseType: 'checks',
           userSub: user.sub,
           userName: user.name,
-          packs,
-          checks: checksToCredit,
-          product: `OpenKRA ${checksToCredit} Check Credits`,
+          isGuest: Boolean(user.isGuest),
+          checksCount,
+          product: `KRA PIN Checker — ${checksCount} Check(s)`,
         },
       }),
     });
@@ -579,9 +620,9 @@ app.post('/api/payments/paystack/initialize', async (req, res) => {
       reference,
       userSub: user.sub,
       email: user.email,
-      packs,
+      purchaseType: 'checks',
+      checksCount,
       amountKes,
-      checksToCredit,
     });
 
     return res.json({
@@ -589,11 +630,97 @@ app.post('/api/payments/paystack/initialize', async (req, res) => {
       access_code: initJson.data.access_code,
       reference,
       amountKes,
-      checksToCredit,
-      packs,
+      checksCount,
+      isGuest: Boolean(user.isGuest),
     });
   } catch (err: any) {
     console.error('[Paystack Init Error]', err);
+    return res.status(500).json({
+      error: 'PAYSTACK_ERROR',
+      message: err.message || 'Error communicating with Paystack gateway.',
+    });
+  }
+});
+
+// Initialize Paystack checkout for Commercial Site Clone License
+app.post('/api/payments/paystack/initialize-license', async (req, res) => {
+  const paystack = getPaystackConfig();
+  if (!paystack.configured) {
+    return res.status(503).json({
+      error: 'PAYSTACK_NOT_CONFIGURED',
+      message:
+        'Paystack secret key (PAYSTACK_SECRET_KEY) is not configured in server environment variables.',
+    });
+  }
+
+  const session = extractSessionFromRequest(req);
+  const authedUser = session ? getUserBySub(session.sub) : null;
+  const email = (typeof req.body?.email === 'string' && req.body.email.trim()) || authedUser?.email || '';
+  const targetDomain = (typeof req.body?.targetDomain === 'string' && req.body.targetDomain.trim()) || 'custom-domain';
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({
+      error: 'EMAIL_REQUIRED',
+      message: 'Please enter a valid email address to receive your site clone license.',
+    });
+  }
+
+  const amountKes = SITE_LICENSE_PRICE_KES;
+  const amountSubunits = amountKes * 100;
+  const baseOrigin = resolveBaseOrigin(req.body?.origin);
+  const callbackUrl = `${baseOrigin}/payment/callback`;
+  const reference = `KPCLIC-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+  try {
+    const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${paystack.secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email,
+        amount: amountSubunits,
+        currency: 'KES',
+        reference,
+        callback_url: callbackUrl,
+        channels: ['mobile_money', 'card', 'bank'],
+        metadata: {
+          purchaseType: 'site_license',
+          userSub: authedUser?.sub || `license:${email}`,
+          targetDomain,
+          product: 'KRA PIN Checker Commercial Clone License',
+        },
+      }),
+    });
+
+    const initJson: any = await initRes.json().catch(() => ({}));
+    if (!initRes.ok || !initJson.status || !initJson.data?.authorization_url) {
+      return res.status(502).json({
+        error: 'PAYSTACK_INIT_FAILED',
+        message: initJson.message || 'Failed to initialize Paystack checkout.',
+      });
+    }
+
+    createPendingTransaction({
+      reference,
+      userSub: authedUser?.sub || `license:${email}`,
+      email,
+      purchaseType: 'site_license',
+      checksCount: 0,
+      amountKes,
+      targetDomain,
+    });
+
+    return res.json({
+      authorization_url: initJson.data.authorization_url,
+      access_code: initJson.data.access_code,
+      reference,
+      amountKes,
+      targetDomain,
+    });
+  } catch (err: any) {
+    console.error('[Paystack License Init Error]', err);
     return res.status(500).json({
       error: 'PAYSTACK_ERROR',
       message: err.message || 'Error communicating with Paystack gateway.',
@@ -609,7 +736,7 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
     const safeMsg = escapeHtml(message);
     return res.status(ok ? 200 : 400).send(`<!doctype html>
 <html>
-  <head><meta charset="utf-8"><title>Paystack Payment - OpenKRA</title></head>
+  <head><meta charset="utf-8"><title>Paystack Payment - KRA PIN Checker</title></head>
   <body style="font-family: system-ui, sans-serif; padding: 32px; background: #0f172a; color: #f8fafc; text-align: center;">
     <h2 style="color: ${ok ? '#34d399' : '#f87171'};">${ok ? 'Payment Confirmed' : 'Payment Verification'}</h2>
     <p style="color: #cbd5e1; max-width: 420px; margin: 12px auto;">${safeMsg}</p>
@@ -645,15 +772,35 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
       });
     }
 
+    if (verification.guestToken) {
+      setSessionCookie(res, verification.guestToken);
+    }
+
+    const isLicense = verification.transaction?.purchaseType === 'site_license';
+
     return renderPaymentHtml(
       true,
-      `Credited +${verification.transaction?.checksToCredit || 2} checks to your account.`,
+      isLicense
+        ? `Commercial Clone License issued: ${verification.license?.licenseKey}`
+        : `Credited +${verification.transaction?.checksCount || 1} check(s) to your account.`,
       {
         type: 'PAYSTACK_PAYMENT_SUCCESS',
+        purchaseType: verification.transaction?.purchaseType || 'checks',
         reference,
-        checksAdded: verification.transaction?.checksToCredit || 2,
+        checksAdded: verification.transaction?.checksCount || 0,
         alreadyProcessed: verification.alreadyProcessed,
+        guestToken: verification.guestToken,
+        user: verification.user
+          ? {
+              sub: verification.user.sub,
+              email: verification.user.email,
+              name: verification.user.name,
+              picture: verification.user.picture,
+              isGuest: Boolean(verification.user.isGuest),
+            }
+          : null,
         credits: verification.credits,
+        license: verification.license,
         transaction: verification.transaction,
       }
     );
@@ -668,23 +815,25 @@ const handlePaystackCallback: express.RequestHandler = async (req, res) => {
 
 app.get(['/payment/callback', '/payment/callback/'], handlePaystackCallback);
 
-// Manual / polling verification endpoint from modal
+// Manual / polling verification endpoint from modal (works for Auth0, Guest Check, and License purchases)
 app.post('/api/payments/paystack/verify', async (req, res) => {
-  const user = requireAuthenticatedUser(req, res);
-  if (!user) return;
-
   const { reference } = req.body || {};
   if (!reference || typeof reference !== 'string') {
     return res.status(400).json({ error: 'Transaction reference is required.' });
   }
 
-  const existingTx = getTransaction(reference.trim());
-  if (existingTx && existingTx.userSub && existingTx.userSub !== user.sub) {
-    return res.status(403).json({ error: 'This transaction belongs to another user account.' });
+  const cleanRef = reference.trim();
+  const existingTx = getTransaction(cleanRef);
+  const session = extractSessionFromRequest(req);
+
+  if (existingTx && existingTx.userSub && !existingTx.userSub.startsWith('guest:') && !existingTx.userSub.startsWith('license:')) {
+    if (!session || session.sub !== existingTx.userSub) {
+      return res.status(403).json({ error: 'This transaction belongs to another user account.' });
+    }
   }
 
   try {
-    const verification = await verifyPaystackReference(reference.trim());
+    const verification = await verifyPaystackReference(cleanRef);
     if (!verification.paid) {
       return res.status(402).json({
         ok: false,
@@ -693,12 +842,28 @@ app.post('/api/payments/paystack/verify', async (req, res) => {
       });
     }
 
+    if (verification.guestToken) {
+      setSessionCookie(res, verification.guestToken);
+    }
+
     return res.json({
       ok: true,
       alreadyProcessed: verification.alreadyProcessed,
-      checksAdded: verification.transaction?.checksToCredit || 2,
+      purchaseType: verification.transaction?.purchaseType || 'checks',
+      checksAdded: verification.transaction?.checksCount || 0,
       transaction: verification.transaction,
-      credits: verification.credits || getUserCreditsSummary(user),
+      guestToken: verification.guestToken,
+      user: verification.user
+        ? {
+            sub: verification.user.sub,
+            email: verification.user.email,
+            name: verification.user.name,
+            picture: verification.user.picture,
+            isGuest: Boolean(verification.user.isGuest),
+          }
+        : null,
+      credits: verification.credits,
+      license: verification.license,
     });
   } catch (err: any) {
     if (err.message === 'PAYSTACK_NOT_CONFIGURED') {
@@ -723,7 +888,7 @@ app.get('/api/payments/history', (req, res) => {
   });
 });
 
-// Helper to run ID-to-PIN lookup (Live KRA with sandbox fallback)
+// Helper to run ID-to-PIN lookup
 async function performIdLookup(
   idNumber: string,
   taxpayerType: 'KE' | 'NKE' | 'NKENR' | 'COMP',
@@ -777,7 +942,7 @@ async function performIdLookup(
   return generateDeterministicTaxpayer(idNumber, taxpayerType);
 }
 
-// ID to PIN Lookup endpoint (Auth0 + Credit Metered)
+// ID to PIN Lookup endpoint (Auth0 OR Guest Paid Check Metered)
 app.post('/api/kra/id-lookup', async (req, res) => {
   const authedUser = requireAuthenticatedUser(req, res);
   if (!authedUser) return;
@@ -812,7 +977,7 @@ app.post('/api/kra/id-lookup', async (req, res) => {
   }
 });
 
-// PIN Verification endpoint (Auth0 + Credit Metered)
+// PIN Verification endpoint (Auth0 OR Guest Paid Check Metered)
 app.post('/api/kra/pin-verify', async (req, res) => {
   const authedUser = requireAuthenticatedUser(req, res);
   if (!authedUser) return;
@@ -899,119 +1064,6 @@ app.post('/api/kra/pin-verify', async (req, res) => {
   }
 });
 
-// Station / Tax Service Area Locator endpoint (Auth0 + Credit Metered, supports PIN or ID for 1 credit)
-app.post('/api/kra/station-locator', async (req, res) => {
-  const authedUser = requireAuthenticatedUser(req, res);
-  if (!authedUser) return;
-
-  const { pin, idNumber, mode = 'live', consumerKey, consumerSecret, idConsumerKey, idConsumerSecret } = req.body;
-
-  if ((!pin || typeof pin !== 'string' || !pin.trim()) && (!idNumber || typeof idNumber !== 'string' || !idNumber.trim())) {
-    return res.status(400).json({ error: 'A KRA PIN or National ID is required' });
-  }
-
-  if (!requireCheckCredits(authedUser.sub, res)) return;
-
-  try {
-    let targetPin = pin ? pin.trim().toUpperCase() : '';
-    let resolvedPinFromId: string | undefined;
-
-    if (!targetPin && idNumber) {
-      const idRes = await performIdLookup(
-        idNumber.trim(),
-        'KE',
-        mode === 'sandbox' ? 'sandbox' : 'live',
-        idConsumerKey,
-        idConsumerSecret
-      );
-      if (!idRes.TaxpayerPIN) {
-        return res.status(404).json({ error: `Could not resolve a KRA PIN for National ID ${idNumber.trim()}.` });
-      }
-      targetPin = idRes.TaxpayerPIN;
-      resolvedPinFromId = targetPin;
-    }
-
-    if (!/^[AP]\d{9}[A-Z]$/.test(targetPin)) {
-      return res.status(400).json({
-        error: `Invalid KRA PIN format (${targetPin}). Expected format: A012345678Z or P051234567X`,
-      });
-    }
-
-    let result: any = null;
-
-    if (mode !== 'sandbox') {
-      try {
-        const token = await getKraAccessToken(
-          consumerKey || DEFAULT_KEYS.OFFICE_KEY,
-          consumerSecret || DEFAULT_KEYS.OFFICE_SECRET
-        );
-        if (token) {
-          const apiUrl = 'https://api.kra.go.ke/dtd/checker/v1/station';
-          const response = await fetch(apiUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ kraPIN: targetPin }),
-          });
-          if (response.ok) {
-            const data: any = await response.json();
-            const stationName =
-              data.stationName ||
-              data.StationName ||
-              data.station_name ||
-              data.Station ||
-              data.station ||
-              data.TaxStation ||
-              data.taxServiceOffice ||
-              data.tax_service_office;
-
-            if (stationName) {
-              result = {
-                kraPin: data.kraPin || data.kraPIN || data.KRAPIN || data.pin || targetPin,
-                stationName,
-                stationCode: data.stationCode || data.StationCode || data.station_code || data.code || 'DTD-STN',
-                region: data.region || data.Region || data.regionName || data.RegionName || 'Domestic Taxes Region',
-                county: data.county || data.County || data.countyName || 'Kenya',
-                email:
-                  data.email ||
-                  data.Email ||
-                  data.stationEmail ||
-                  `${stationName.toLowerCase().replace(/[^a-z0-9]/g, '')}@kra.go.ke`,
-                phone: data.phone || data.Phone || data.stationPhone || '+254 20 4999 999',
-                status: data.status || data.Status || 'ACTIVE',
-                isSimulated: false,
-              };
-            }
-          }
-        }
-      } catch (err: any) {
-        console.warn('[KRA Station Locator] Falling back to sandbox:', err.message);
-      }
-    } else {
-      await new Promise((r) => setTimeout(r, 250));
-    }
-
-    if (!result) {
-      result = generateDeterministicStation(targetPin);
-    }
-
-    const deduction = consumeCheckCredit(authedUser.sub, 1);
-    const updatedCredits = deduction.ok ? getUserCreditsSummary(deduction.user) : getUserCreditsSummary(authedUser);
-
-    return res.json({
-      ...result,
-      resolvedPin: resolvedPinFromId,
-      _credits: updatedCredits,
-    });
-  } catch (err: any) {
-    console.error('Station Locator Error:', err.message);
-    return res.status(500).json({ error: err.message || 'Error communicating with KRA server' });
-  }
-});
-
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -1028,7 +1080,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`OpenKRA Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`KRA PIN Checker Server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

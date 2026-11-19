@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { CheckCircle2, AlertCircle, PackageCheck, Settings } from 'lucide-react';
 import { Header } from './components/Header';
 import { CreditsBanner } from './components/CreditsBanner';
 import { TabNavigation, ActiveTab } from './components/TabNavigation';
 import { IdToPinChecker } from './components/IdToPinChecker';
 import { PinVerifier } from './components/PinVerifier';
-import { TaxServiceAreaLocator } from './components/TaxServiceAreaLocator';
 import { BulkProcessor } from './components/BulkProcessor';
 import { ActivityHistory } from './components/ActivityHistory';
 import { ApiDocsAndSettingsModal } from './components/ApiDocsAndSettingsModal';
 import { Auth0Modal } from './components/Auth0Modal';
 import { PaystackModal } from './components/PaystackModal';
+import { CloneLicenseModal } from './components/CloneLicenseModal';
 import { SeoFooter } from './components/SeoFooter';
 import { ApiSettings, ActivityCheckLog, AuthUser, CreditsSummary, PublicAuthConfig } from './types';
 import { getStoredApiSettings } from './services/kraApi';
@@ -20,8 +21,8 @@ import {
   logoutSession,
 } from './services/authAndBilling';
 
-const LOGS_STORAGE_KEY = 'openkra_activity_logs';
-const THEME_STORAGE_KEY = 'openkra_theme';
+const LOGS_STORAGE_KEY = 'kra_checker_activity_logs';
+const THEME_STORAGE_KEY = 'kra_checker_theme';
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -35,17 +36,17 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [bulkCount, setBulkCount] = useState<number>(0);
 
-  // Auth0 & Paystack Credits state
+  // Auth0 & Paystack Credits + Clone License state
   const [authConfig, setAuthConfig] = useState<PublicAuthConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [credits, setCredits] = useState<CreditsSummary | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isPaystackModalOpen, setIsPaystackModalOpen] = useState<boolean>(false);
+  const [isCloneModalOpen, setIsCloneModalOpen] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Cross-tab prefilled values
   const [targetPinForVerify, setTargetPinForVerify] = useState<string>('');
-  const [targetPinForStation, setTargetPinForStation] = useState<string>('');
 
   // Activity logs stored in localStorage
   const [logs, setLogs] = useState<ActivityCheckLog[]>(() => {
@@ -133,6 +134,11 @@ export default function App() {
     setCredits(updated);
   }, []);
 
+  const handleSessionCreated = useCallback((newUser: AuthUser, newCredits: CreditsSummary) => {
+    setUser(newUser);
+    setCredits(newCredits);
+  }, []);
+
   const handleRequireAuth = useCallback(() => {
     setIsAuthModalOpen(true);
   }, []);
@@ -187,10 +193,9 @@ export default function App() {
     setActiveTab('pin-verify');
   };
 
-  const handleSelectPinForStation = (pin: string) => {
-    setTargetPinForStation(pin);
-    setActiveTab('station-locator');
-  };
+  const pricePerCheck = authConfig?.pricing?.pricePerCheckKes ?? 10;
+  const licensePrice = authConfig?.pricing?.siteLicensePriceKes ?? 5000;
+  const setup = authConfig?.setupStatus;
 
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200">
@@ -205,6 +210,7 @@ export default function App() {
           credits={credits}
           onOpenAuth={() => setIsAuthModalOpen(true)}
           onOpenPaystack={() => setIsPaystackModalOpen(true)}
+          onOpenClone={() => setIsCloneModalOpen(true)}
           onLogout={handleLogout}
         />
 
@@ -212,6 +218,7 @@ export default function App() {
         <CreditsBanner
           user={user}
           credits={credits}
+          pricePerCheckKes={pricePerCheck}
           onOpenAuth={() => setIsAuthModalOpen(true)}
           onOpenPaystack={() => setIsPaystackModalOpen(true)}
         />
@@ -230,7 +237,6 @@ export default function App() {
               apiSettings={apiSettings}
               onLogActivity={handleLogActivity}
               onSelectPinForVerify={handleSelectPinForVerify}
-              onSelectPinForStation={handleSelectPinForStation}
               onCreditsUpdated={handleCreditsUpdated}
               onRequireAuth={handleRequireAuth}
               onRequirePayment={handleRequirePayment}
@@ -240,18 +246,6 @@ export default function App() {
           {activeTab === 'pin-verify' && (
             <PinVerifier
               initialPin={targetPinForVerify}
-              apiSettings={apiSettings}
-              onLogActivity={handleLogActivity}
-              onSelectPinForStation={handleSelectPinForStation}
-              onCreditsUpdated={handleCreditsUpdated}
-              onRequireAuth={handleRequireAuth}
-              onRequirePayment={handleRequirePayment}
-            />
-          )}
-
-          {activeTab === 'station-locator' && (
-            <TaxServiceAreaLocator
-              initialPin={targetPinForStation}
               apiSettings={apiSettings}
               onLogActivity={handleLogActivity}
               onCreditsUpdated={handleCreditsUpdated}
@@ -281,63 +275,98 @@ export default function App() {
 
           {activeTab === 'docs' && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-sm border border-slate-200 dark:border-slate-800 space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                    Open Source Developer Docs & Setup
+                    KRA PIN Checker — Initial Setup &amp; Cloning
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Everything you need to clone, run locally, customize, or deploy to Vercel.
+                    Configure your Auth0 &amp; Paystack environment keys, or purchase a commercial license to clone this site.
                   </p>
                 </div>
-                <button
-                  onClick={() => setIsSettingsOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs shadow-xs cursor-pointer"
-                >
-                  Configure API Keys
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-[#F6821F]" />
+                    <span>Initial Setup Checklist</span>
+                  </button>
+                  <button
+                    onClick={() => setIsCloneModalOpen(true)}
+                    className="px-3.5 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    <span>Clone Site (KSh {licensePrice.toLocaleString()})</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700">
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm mb-2">
-                    1. Clone & Run Locally
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                    1. Auth0 &amp; Paystack Keys Status
                   </h3>
-                  <pre className="p-3 rounded-lg bg-slate-900 text-slate-200 font-mono text-[11px] overflow-x-auto">
-{`git clone https://github.com/your-org/openkra.git
-cd openkra
-npm install
-npm run dev`}
-                  </pre>
-                  <p className="mt-2 text-slate-500 dark:text-slate-400">
-                    Runs at <code className="text-slate-700 dark:text-slate-300 font-mono">http://localhost:3000</code>.
-                  </p>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span>Auth0 Keys (AUTH0_DOMAIN / ID / SECRET)</span>
+                      {setup?.auth0Domain && setup?.auth0ClientId && setup?.auth0ClientSecret ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Ready
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
+                          <AlertCircle className="w-3.5 h-3.5" /> Add in Env
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Paystack Key (PAYSTACK_SECRET_KEY)</span>
+                      {setup?.paystackSecretKey ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Ready
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-amber-600 font-bold">
+                          <AlertCircle className="w-3.5 h-3.5" /> Add in Env
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>KRA Gateway Credentials</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700">
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm mb-2">
-                    2. Deploy on Vercel
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2">
+                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                    2. Pricing &amp; Clone Licensing
                   </h3>
-                  <pre className="p-3 rounded-lg bg-slate-900 text-slate-200 font-mono text-[11px] overflow-x-auto">
-{`npm i -g vercel
-vercel`}
-                  </pre>
-                  <p className="mt-2 text-slate-500 dark:text-slate-400">
-                    Or link your GitHub repo directly in the Vercel dashboard. Zero configuration needed!
-                  </p>
+                  <ul className="space-y-1 text-slate-600 dark:text-slate-300">
+                    <li>• Auth0 Login: <strong>10 Free Checks</strong> per account</li>
+                    <li>• Paid Check: <strong>KSh {pricePerCheck} per check</strong> (with or without login)</li>
+                    <li>• Site Clone License: <strong>KSh {licensePrice.toLocaleString()}</strong> one-time via Paystack</li>
+                  </ul>
                 </div>
               </div>
             </div>
           )}
         </main>
 
-        {/* SEO & Educational Footer */}
-        <SeoFooter />
+        {/* Footer */}
+        <SeoFooter
+          onOpenClone={() => setIsCloneModalOpen(true)}
+          siteLicensePriceKes={licensePrice}
+        />
 
         {/* Auth0 Login Modal */}
         <Auth0Modal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
+          onSwitchToPaystack={() => setIsPaystackModalOpen(true)}
           config={authConfig}
           authError={authError}
           onClearError={() => setAuthError(null)}
@@ -351,13 +380,23 @@ vercel`}
           credits={credits}
           config={authConfig}
           onCreditsUpdated={handleCreditsUpdated}
+          onSessionCreated={handleSessionCreated}
         />
 
-        {/* Settings & API Playground Modal */}
+        {/* Commercial Clone License Modal */}
+        <CloneLicenseModal
+          isOpen={isCloneModalOpen}
+          onClose={() => setIsCloneModalOpen(false)}
+          user={user}
+          config={authConfig}
+        />
+
+        {/* Initial Setup & Gateway Preferences Modal */}
         <ApiDocsAndSettingsModal
           isOpen={isSettingsOpen}
           onClose={() => setIsSettingsOpen(false)}
           apiSettings={apiSettings}
+          authConfig={authConfig}
           onUpdateSettings={setApiSettings}
         />
       </div>

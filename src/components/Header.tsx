@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Moon, Sun, Settings, Github, Radio, Sparkles, LogIn, LogOut, CreditCard, User } from 'lucide-react';
+import { ShieldCheck, Moon, Sun, Settings, PackageCheck, Radio, Sparkles, LogIn, LogOut, CreditCard, User } from 'lucide-react';
 import { ApiSettings, AuthUser, CreditsSummary } from '../types';
 
 interface HeaderProps {
@@ -11,6 +11,7 @@ interface HeaderProps {
   credits: CreditsSummary | null;
   onOpenAuth: () => void;
   onOpenPaystack: () => void;
+  onOpenClone: () => void;
   onLogout: () => void;
 }
 
@@ -23,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   credits,
   onOpenAuth,
   onOpenPaystack,
+  onOpenClone,
   onLogout,
 }) => {
   const [nairobiTime, setNairobiTime] = useState<string>('');
@@ -67,10 +69,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-              OpenKRA PIN & Tax Service Area Checker
+              KRA PIN Checker
             </h1>
             <p className="text-white/90 text-sm md:text-base mt-1 max-w-xl font-medium">
-              Instant ID-to-PIN lookup, PIN status verification, DTD tax office locator, and bulk batch processing with Excel export.
+              Instant ID-to-PIN lookup, PIN status &amp; tax obligation verification, and bulk batch processing with Excel export.
             </p>
           </div>
 
@@ -100,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Action Bar / Auth0 Login / Credits / Settings / Theme */}
+      {/* Action Bar / Auth0 Login / Credits / Clone / Setup / Theme */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
           <span className="inline-block w-2 h-2 rounded-full bg-[#F6821F]" />
@@ -109,10 +111,10 @@ export const Header: React.FC<HeaderProps> = ({
               {apiSettings.domain}
             </span>
           ) : (
-            <span>Open Source Community Edition</span>
+            <span>KRA PIN Checker</span>
           )}
           <span className="text-slate-300 dark:text-slate-700">•</span>
-          <span className="hidden sm:inline">10 Free Checks • KSh 20 / 2 Checks</span>
+          <span className="hidden sm:inline">10 Free (Auth0) • KSh 10 / Check</span>
         </div>
 
         <div className="flex items-center gap-2 ml-auto flex-wrap">
@@ -163,28 +165,27 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Settings Modal Button */}
+          {/* Clone Site License Button */}
+          <button
+            onClick={onOpenClone}
+            id="header-clone-site-btn"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold transition-colors cursor-pointer border border-slate-700"
+            title="Clone KRA PIN Checker for your own business"
+          >
+            <PackageCheck className="w-3.5 h-3.5 text-[#F6821F]" />
+            <span className="hidden sm:inline">Clone Site</span>
+          </button>
+
+          {/* Initial Setup & Settings Button */}
           <button
             onClick={onOpenSettings}
             id="open-settings-btn"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors cursor-pointer"
-            title="API Keys & Deployment Settings"
+            title="Initial Setup & Gateway Preferences"
           >
             <Settings className="w-3.5 h-3.5 text-[#F6821F]" />
-            <span className="hidden sm:inline">Settings & Keys</span>
+            <span className="hidden sm:inline">Setup</span>
           </button>
-
-          {/* GitHub Repo Link */}
-          <a
-            href="https://github.com"
-            target="_blank"
-            rel="noreferrer"
-            id="github-repo-link"
-            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-            title="GitHub Repository"
-          >
-            <Github className="w-4 h-4" />
-          </a>
 
           {/* Dark Mode Toggle */}
           <button

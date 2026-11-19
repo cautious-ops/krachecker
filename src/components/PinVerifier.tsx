@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Eraser, Copy, Check, AlertCircle, FileCheck, ShieldCheck, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Eraser, Copy, Check, AlertCircle, FileCheck, ShieldCheck } from 'lucide-react';
 import { PinVerifyResult, ApiSettings, CreditsSummary } from '../types';
 import { verifyKraPin, KraAuthRequiredError, KraPaymentRequiredError } from '../services/kraApi';
 
@@ -7,7 +7,6 @@ interface PinVerifierProps {
   initialPin?: string;
   apiSettings: ApiSettings;
   onLogActivity: (mode: 'id' | 'pin' | 'station' | 'bulk', input: string, success: boolean, title?: string, detail?: string) => void;
-  onSelectPinForStation: (pin: string) => void;
   onCreditsUpdated: (credits: CreditsSummary) => void;
   onRequireAuth: () => void;
   onRequirePayment: (credits?: CreditsSummary) => void;
@@ -17,7 +16,6 @@ export const PinVerifier: React.FC<PinVerifierProps> = ({
   initialPin = '',
   apiSettings,
   onLogActivity,
-  onSelectPinForStation,
   onCreditsUpdated,
   onRequireAuth,
   onRequirePayment,
@@ -237,16 +235,6 @@ export const PinVerifier: React.FC<PinVerifierProps> = ({
                 </div>
               ))}
             </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-            <button
-              onClick={() => onSelectPinForStation(result.KRAPIN)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-            >
-              <span>Locate Assigned Tax Office (TSO)</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#F6821F]" />
-            </button>
           </div>
         </div>
       )}

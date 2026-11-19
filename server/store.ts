@@ -1,15 +1,20 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 
 export const FREE_CHECKS_ALLOWANCE = 10;
-export const PRICE_PER_PACK_KES = 20;
-export const CHECKS_PER_PACK = 2;
+export const PRICE_PER_CHECK_KES = 10;
+export const SITE_LICENSE_PRICE_KES = Math.max(
+  100,
+  parseInt(process.env.SITE_LICENSE_PRICE_KES || '5000', 10) || 5000
+);
 
 export interface UserRecord {
   sub: string;
   email: string;
   name: string;
   picture?: string;
+  isGuest?: boolean;
   freeChecksRemaining: number;
   paidChecksRemaining: number;
   totalChecksUsed: number;
@@ -21,9 +26,11 @@ export interface PaymentTransaction {
   reference: string;
   userSub: string;
   email: string;
-  packs: number;
+  purchaseType: 'checks' | 'site_license';
+  checksCount: number;
   amountKes: number;
-  checksToCredit: number;
+  targetDomain?: string;
+  licenseKey?: string;
   status: 'pending' | 'success' | 'failed';
   paystackStatus?: string;
   channel?: string;
@@ -31,17 +38,28 @@ export interface PaymentTransaction {
   verifiedAt?: string;
 }
 
+export interface SiteLicenseRecord {
+  licenseKey: string;
+  reference: string;
+  email: string;
+  targetDomain: string;
+  amountKes: number;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: Record<string, UserRecord>;
   transactions: Record<string, PaymentTransaction>;
+  licenses: Record<string, SiteLicenseRecord>;
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'openkra-db.json');
+const DB_FILE = path.join(DATA_DIR, 'kra-checker-db.json');
 
 let db: DatabaseSchema = {
   users: {},
   transactions: {},
+  licenses: {},
 };
 
 let writeChain: Promise<void> = Promise.resolve();
@@ -61,10 +79,11 @@ function loadDbFromDisk(): void {
       db = {
         users: parsed.users || {},
         transactions: parsed.transactions || {},
+        licenses: parsed.licenses || {},
       };
     } catch (err) {
       console.error('[Store] Failed to load DB file, initializing fresh store:', err);
-      db = { users: {}, transactions: {} };
+      db = { users: {}, transactions: {}, licenses: {} };
     }
   } else {
     persistDbSync();
@@ -92,7 +111,6 @@ function schedulePersist(): Promise<void> {
   return writeChain;
 }
 
-// Initialize on module load
 loadDbFromDisk();
 
 export function getUserCreditsSummary(user: UserRecord) {
@@ -102,7 +120,8 @@ export function getUserCreditsSummary(user: UserRecord) {
     paidChecksRemaining: user.paidChecksRemaining,
     totalRemaining,
     totalChecksUsed: user.totalChecksUsed,
-    freeAllowance: FREE_CHECKS_ALLOWANCE,
+    freeAllowance: user.isGuest ? 0 : FREE_CHECKS_ALLOWANCE,
+    isGuest: Boolean(user.isGuest),
   };
 }
 
@@ -123,6 +142,7 @@ export function upsertAuth0User(profile: {
     existing.email = profile.email || existing.email;
     existing.name = profile.name || existing.name;
     if (profile.picture) existing.picture = profile.picture;
+    existing.isGuest = false;
     existing.updatedAt = now;
     void schedulePersist();
     return existing;
@@ -131,8 +151,9 @@ export function upsertAuth0User(profile: {
   const created: UserRecord = {
     sub: profile.sub,
     email: profile.email,
-    name: profile.name || profile.email.split('@')[0] || 'OpenKRA User',
+    name: profile.name || profile.email.split('@')[0] || 'KRA Checker User',
     picture: profile.picture,
+    isGuest: false,
     freeChecksRemaining: FREE_CHECKS_ALLOWANCE,
     paidChecksRemaining: 0,
     totalChecksUsed: 0,
@@ -141,6 +162,33 @@ export function upsertAuth0User(profile: {
   };
 
   db.users[profile.sub] = created;
+  void schedulePersist();
+  return created;
+}
+
+export function ensureGuestUser(guestSub: string, email: string): UserRecord {
+  const now = new Date().toISOString();
+  const existing = db.users[guestSub];
+  if (existing) {
+    existing.email = email || existing.email;
+    existing.updatedAt = now;
+    void schedulePersist();
+    return existing;
+  }
+
+  const created: UserRecord = {
+    sub: guestSub,
+    email,
+    name: 'Paid Check Pass',
+    isGuest: true,
+    freeChecksRemaining: 0, // No free checks without Auth0 login
+    paidChecksRemaining: 0,
+    totalChecksUsed: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.users[guestSub] = created;
   void schedulePersist();
   return created;
 }
@@ -177,7 +225,9 @@ export function consumeCheckCredit(
   return { ok: true, user };
 }
 
-export function createPendingTransaction(tx: Omit<PaymentTransaction, 'status' | 'createdAt'>): PaymentTransaction {
+export function createPendingTransaction(
+  tx: Omit<PaymentTransaction, 'status' | 'createdAt'>
+): PaymentTransaction {
   const record: PaymentTransaction = {
     ...tx,
     status: 'pending',
@@ -197,26 +247,37 @@ export function markTransactionVerified(
   details: {
     userSub?: string;
     email?: string;
+    purchaseType?: 'checks' | 'site_license';
     amountKes?: number;
-    checksToCredit?: number;
-    packs?: number;
+    checksCount?: number;
+    targetDomain?: string;
     paystackStatus?: string;
     channel?: string;
   }
-): { alreadyProcessed: boolean; transaction: PaymentTransaction; user: UserRecord | null } {
+): {
+  alreadyProcessed: boolean;
+  transaction: PaymentTransaction;
+  user: UserRecord | null;
+  license?: SiteLicenseRecord;
+} {
   const now = new Date().toISOString();
   let tx = db.transactions[reference];
 
   if (!tx) {
-    // Reconstruct transaction from verified Paystack metadata if server restarted after initialize
-    const packs = details.packs || Math.max(1, Math.floor((details.amountKes || PRICE_PER_PACK_KES) / PRICE_PER_PACK_KES));
+    const purchaseType = details.purchaseType || 'checks';
+    const checksCount =
+      purchaseType === 'checks'
+        ? details.checksCount || Math.max(1, Math.floor((details.amountKes || PRICE_PER_CHECK_KES) / PRICE_PER_CHECK_KES))
+        : 0;
+
     tx = {
       reference,
       userSub: details.userSub || '',
       email: details.email || '',
-      packs,
-      amountKes: details.amountKes || packs * PRICE_PER_PACK_KES,
-      checksToCredit: details.checksToCredit || packs * CHECKS_PER_PACK,
+      purchaseType,
+      checksCount,
+      amountKes: details.amountKes || (purchaseType === 'site_license' ? SITE_LICENSE_PRICE_KES : checksCount * PRICE_PER_CHECK_KES),
+      targetDomain: details.targetDomain,
       status: 'pending',
       createdAt: now,
     };
@@ -224,10 +285,12 @@ export function markTransactionVerified(
   }
 
   if (tx.status === 'success') {
+    const existingLicense = tx.licenseKey ? db.licenses[tx.licenseKey] : undefined;
     return {
       alreadyProcessed: true,
       transaction: tx,
       user: db.users[tx.userSub] || null,
+      license: existingLicense,
     };
   }
 
@@ -236,9 +299,34 @@ export function markTransactionVerified(
   tx.channel = details.channel;
   tx.verifiedAt = now;
 
-  const user = db.users[tx.userSub] || null;
+  if (tx.purchaseType === 'site_license') {
+    const licenseKey = `KPC-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const license: SiteLicenseRecord = {
+      licenseKey,
+      reference: tx.reference,
+      email: tx.email,
+      targetDomain: tx.targetDomain || 'custom-domain',
+      amountKes: tx.amountKes,
+      createdAt: now,
+    };
+    tx.licenseKey = licenseKey;
+    db.licenses[licenseKey] = license;
+    void schedulePersist();
+
+    return {
+      alreadyProcessed: false,
+      transaction: tx,
+      user: db.users[tx.userSub] || null,
+      license,
+    };
+  }
+
+  let user = db.users[tx.userSub] || null;
+  if (!user && tx.userSub && tx.userSub.startsWith('guest:')) {
+    user = ensureGuestUser(tx.userSub, tx.email);
+  }
   if (user) {
-    user.paidChecksRemaining += tx.checksToCredit;
+    user.paidChecksRemaining += tx.checksCount;
     user.updatedAt = now;
   }
 
@@ -265,4 +353,8 @@ export function getUserTransactions(sub: string): PaymentTransaction[] {
     .filter((tx) => tx.userSub === sub)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 25);
+}
+
+export function getLicenseByReference(reference: string): SiteLicenseRecord | null {
+  return Object.values(db.licenses).find((l) => l.reference === reference) || null;
 }

@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { X, Key, Radio, Shield, Copy, Check, Terminal, ExternalLink, Code2, Server } from 'lucide-react';
-import { ApiSettings } from '../types';
+import { X, Settings, Radio, Shield, Copy, Check, Terminal, Server, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ApiSettings, PublicAuthConfig } from '../types';
 import { saveApiSettings } from '../services/kraApi';
 
 interface ApiDocsAndSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   apiSettings: ApiSettings;
+  authConfig: PublicAuthConfig | null;
   onUpdateSettings: (newSettings: ApiSettings) => void;
 }
 
@@ -14,12 +15,13 @@ export const ApiDocsAndSettingsModal: React.FC<ApiDocsAndSettingsModalProps> = (
   isOpen,
   onClose,
   apiSettings,
+  authConfig,
   onUpdateSettings,
 }) => {
   const [formData, setFormData] = useState<ApiSettings>({ ...apiSettings });
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'gateway' | 'vercel' | 'api-docs'>('gateway');
+  const [activeTab, setActiveTab] = useState<'setup' | 'deploy' | 'api-docs'>('setup');
 
   if (!isOpen) return null;
 
@@ -31,7 +33,7 @@ export const ApiDocsAndSettingsModal: React.FC<ApiDocsAndSettingsModalProps> = (
     setTimeout(() => {
       setSavedToast(false);
       onClose();
-    }, 1200);
+    }, 1000);
   };
 
   const handleCopyText = (text: string, sectionId: string) => {
@@ -40,31 +42,50 @@ export const ApiDocsAndSettingsModal: React.FC<ApiDocsAndSettingsModalProps> = (
     setTimeout(() => setCopiedSection(null), 2000);
   };
 
-  const sampleEnvText = `APP_URL="${formData.appUrl || 'https://krachecker.mwashcyber.co.ke'}"
+  const setup = authConfig?.setupStatus;
+  const currentCallback = `${window.location.origin}/auth/callback`;
+  const currentPaymentCallback = `${window.location.origin}/payment/callback`;
+
+  const initialEnvTemplate = `APP_URL="${window.location.origin}"
 APP_DOMAIN="${formData.domain || 'krachecker.mwashcyber.co.ke'}"
 
-# KRA ID to PIN API Credentials
-KRA_ID_CONSUMER_KEY="${formData.idConsumerKey || 'coj6mZALLuwJXAHNcZ3nXKxCdymRndlMoQoxX7YmAJWDnZ5w'}"
-KRA_ID_CONSUMER_SECRET="${formData.idConsumerSecret || 'cCjQ6zoDwQBjRMdQ1A3ZHq79HvCjDkULMsq40U3PfAUdHgEQfISAMIZqZTZPGodZ'}"
-
-# KRA PIN Verification API Credentials
-KRA_PIN_CONSUMER_KEY="${formData.pinConsumerKey || 'lCogU8wvW7EcjFdCTWt6xZGtLCZIpyi50fAIBIjUUZ9rwfBj'}"
-KRA_PIN_CONSUMER_SECRET="${formData.pinConsumerSecret || 'gvXDXZJRKmNqWqrte4NrQAaG0ibxogvhoRTsHMv8CHrqShKbjKoWvz0VkxJ3nlwt'}"
-
-# KRA Office / DTD Station API Credentials
-KRA_OFFICE_CONSUMER_KEY="${formData.officeConsumerKey || 'wGfmzC7zmNntk1aMZFaJ7oHsh76DIlRyKvRlwZKfS3202VZQ'}"
-KRA_OFFICE_CONSUMER_SECRET="${formData.officeConsumerSecret || 'A7WdLmgDOlxoenjYdIjUYjyFXxToBLjWXoyVQts6zlkGxiQoZ9GMWHIs9vpPt0Ga'}"
-
-# Auth0 Authentication Credentials
-AUTH0_DOMAIN="login.mwashcyber.co.ke"
+# 1. Auth0 Keys (Required for user login + 10 free checks)
+AUTH0_DOMAIN="your-tenant.auth0.com"
 AUTH0_CLIENT_ID="your_auth0_client_id"
 AUTH0_CLIENT_SECRET="your_auth0_client_secret"
-SESSION_SECRET="your_random_session_secret"
+SESSION_SECRET="replace_with_32_char_random_secret"
 
-# Paystack Payment Gateway (KSh 20 for 2 Checks)
-PAYSTACK_SECRET_KEY="sk_live_or_test_your_paystack_secret_key"
-PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
+# 2. Paystack Keys (Required for KSh 10/check & Clone License payments)
+PAYSTACK_SECRET_KEY="sk_test_or_sk_live_your_paystack_secret_key"
+PAYSTACK_PUBLIC_KEY="pk_test_or_pk_live_your_paystack_public_key"
+SITE_LICENSE_PRICE_KES="5000"
+
+# 3. KRA Gateway Keys (Already saved on server — override only if needed)
+KRA_ID_CONSUMER_KEY=""
+KRA_ID_CONSUMER_SECRET=""
+KRA_PIN_CONSUMER_KEY=""
+KRA_PIN_CONSUMER_SECRET=""
 `;
+
+  const StatusRow = ({ label, envName, ok }: { label: string; envName: string; ok?: boolean }) => (
+    <div className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+      <div>
+        <div className="font-semibold text-slate-900 dark:text-white text-xs">{label}</div>
+        <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">{envName}</div>
+      </div>
+      {ok ? (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+          <CheckCircle2 className="w-3 h-3" />
+          <span>Saved</span>
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold text-[10px]">
+          <AlertCircle className="w-3 h-3" />
+          <span>Add in Env</span>
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
@@ -73,11 +94,11 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
         <div className="p-5 bg-gradient-to-r from-[#F6821F] to-[#E86C10] text-white flex items-center justify-between">
           <div>
             <h3 className="text-lg font-bold flex items-center gap-2">
-              <Key className="w-5 h-5" />
-              <span>Gateway Settings & Open Source Setup</span>
+              <Settings className="w-5 h-5" />
+              <span>KRA PIN Checker — Initial Setup &amp; Gateway</span>
             </h3>
             <p className="text-xs text-white/90 mt-0.5">
-              Configure KRA Developer credentials, Vercel deployments, or explore endpoints.
+              Configure Auth0 &amp; Paystack environment keys, operating mode, and custom domain.
             </p>
           </div>
           <button
@@ -91,24 +112,24 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
         {/* Inner Navigation Tabs */}
         <div className="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 px-4 pt-2 gap-2 text-xs font-semibold">
           <button
-            onClick={() => setActiveTab('gateway')}
+            onClick={() => setActiveTab('setup')}
             className={`px-3.5 py-2.5 border-b-2 transition-all cursor-pointer ${
-              activeTab === 'gateway'
+              activeTab === 'setup'
                 ? 'border-[#F6821F] text-[#F6821F]'
                 : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            Gateway Mode & Keys
+            Initial Setup &amp; Mode
           </button>
           <button
-            onClick={() => setActiveTab('vercel')}
+            onClick={() => setActiveTab('deploy')}
             className={`px-3.5 py-2.5 border-b-2 transition-all cursor-pointer ${
-              activeTab === 'vercel'
+              activeTab === 'deploy'
                 ? 'border-[#F6821F] text-[#F6821F]'
                 : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            Deploy on Vercel
+            Env Keys Template
           </button>
           <button
             onClick={() => setActiveTab('api-docs')}
@@ -118,18 +139,46 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
                 : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            API Endpoints & cURL
+            API Endpoints
           </button>
         </div>
 
         {/* Tab Content Body */}
         <div className="p-5 overflow-y-auto flex-1 text-xs">
-          {activeTab === 'gateway' && (
+          {activeTab === 'setup' && (
             <form onSubmit={handleSave} className="space-y-4">
+              {/* Server Environment Status Checklist */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                    Initial Setup Key Status (Server Env)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('deploy')}
+                    className="text-[#F6821F] hover:underline font-bold text-[11px] cursor-pointer"
+                  >
+                    View .env Template →
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  For security, secret keys are read from server environment variables (<code className="font-mono">.env</code> / hosting Secrets). KRA gateway keys are already saved on the server.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <StatusRow label="Auth0 Domain" envName="AUTH0_DOMAIN" ok={setup?.auth0Domain} />
+                  <StatusRow label="Auth0 Client ID" envName="AUTH0_CLIENT_ID" ok={setup?.auth0ClientId} />
+                  <StatusRow label="Auth0 Client Secret" envName="AUTH0_CLIENT_SECRET" ok={setup?.auth0ClientSecret} />
+                  <StatusRow label="Paystack Secret Key" envName="PAYSTACK_SECRET_KEY" ok={setup?.paystackSecretKey} />
+                  <StatusRow label="Paystack Public Key" envName="PAYSTACK_PUBLIC_KEY" ok={setup?.paystackPublicKey} />
+                  <StatusRow label="KRA ID & PIN Keys" envName="KRA_ID / KRA_PIN" ok={setup?.kraKeysSaved ?? true} />
+                </div>
+              </div>
+
               {/* Gateway Mode Switch */}
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                 <label className="block font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-2">
-                  Operating Mode
+                  KRA Lookup Mode
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
@@ -143,9 +192,9 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
                   >
                     <Radio className="w-4 h-4 mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-bold text-slate-900 dark:text-white">High-Fidelity Sandbox</div>
+                      <div className="font-bold text-slate-900 dark:text-white">Sandbox Engine</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Zero setup. Generates valid deterministic Kenyan PINs and stations.
+                        Deterministic test PINs for rapid development &amp; QA.
                       </div>
                     </div>
                   </button>
@@ -161,9 +210,9 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
                   >
                     <Radio className="w-4 h-4 mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-bold text-slate-900 dark:text-white">Live KRA Gateway API</div>
+                      <div className="font-bold text-slate-900 dark:text-white">Live KRA Gateway</div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Connects directly to official KRA OAuth endpoints with your developer credentials.
+                        Connects via saved server KRA OAuth credentials.
                       </div>
                     </div>
                   </button>
@@ -172,156 +221,16 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
 
               {/* Custom Domain Configuration */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="block text-[11px] font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    Custom Domain / Host URL
-                  </label>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
-                    Saved & Connected
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
-                      Production Domain
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.domain || ''}
-                      onChange={(e) => setFormData({ ...formData, domain: e.target.value })}
-                      placeholder="krachecker.mwashcyber.co.ke"
-                      className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
-                      Base App URL
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.appUrl || ''}
-                      onChange={(e) => setFormData({ ...formData, appUrl: e.target.value })}
-                      placeholder="https://krachecker.mwashcyber.co.ke"
-                      className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Developer Keys Inputs */}
-              <div className="space-y-3">
-                <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between">
-                  <span>KRA Developer API Credentials (Saved)</span>
-                  <a
-                    href="https://api.kra.go.ke"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#F6821F] hover:underline flex items-center gap-1 text-[11px]"
-                  >
-                    <span>KRA Developer Portal</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-
-                {/* ID-to-PIN Keys */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                    1. ID to PIN Endpoint API Key
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        Consumer Key
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.idConsumerKey}
-                        onChange={(e) => setFormData({ ...formData, idConsumerKey: e.target.value })}
-                        placeholder="coj6mZALLuwJXAHNcZ3nX..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        Consumer Secret
-                      </label>
-                      <input
-                        type="password"
-                        value={formData.idConsumerSecret}
-                        onChange={(e) => setFormData({ ...formData, idConsumerSecret: e.target.value })}
-                        placeholder="cCjQ6zoDwQBjRMdQ1A3..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* PIN Verification Keys */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                    2. PIN-by-PIN Verification API Key
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        PIN Consumer Key
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.pinConsumerKey}
-                        onChange={(e) => setFormData({ ...formData, pinConsumerKey: e.target.value })}
-                        placeholder="lCogU8wvW7EcjFdCTWt6..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        PIN Consumer Secret
-                      </label>
-                      <input
-                        type="password"
-                        value={formData.pinConsumerSecret}
-                        onChange={(e) => setFormData({ ...formData, pinConsumerSecret: e.target.value })}
-                        placeholder="gvXDXZJRKmNqWqrte4..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Station API Keys */}
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 text-[11px]">
-                    3. Tax Service Area / Station API Key
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        Office Consumer Key
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.officeConsumerKey}
-                        onChange={(e) => setFormData({ ...formData, officeConsumerKey: e.target.value })}
-                        placeholder="wGfmzC7zmNntk1aMZFa..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
-                        Office Consumer Secret
-                      </label>
-                      <input
-                        type="password"
-                        value={formData.officeConsumerSecret}
-                        onChange={(e) => setFormData({ ...formData, officeConsumerSecret: e.target.value })}
-                        placeholder="A7WdLmgDOlxoenjYdIj..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
+                <label className="block text-[11px] font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                  Display Domain
+                </label>
+                <input
+                  type="text"
+                  value={formData.domain || ''}
+                  onChange={(e) => setFormData({ ...formData, domain: e.target.value })}
+                  placeholder="krachecker.mwashcyber.co.ke"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
+                />
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
@@ -344,46 +253,41 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
             </form>
           )}
 
-          {activeTab === 'vercel' && (
+          {activeTab === 'deploy' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm mb-1 flex items-center gap-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
                   <Server className="w-4 h-4 text-[#F6821F]" />
-                  1-Click Vercel Deployment Instructions
+                  <span>Auth0 &amp; Paystack Callback URLs</span>
                 </h4>
-                <p className="text-slate-600 dark:text-slate-400">
-                  OpenKRA comes pre-configured with <code className="bg-slate-200 dark:bg-slate-700 px-1 py-0.5 rounded font-mono">vercel.json</code>. You can deploy it to Vercel in seconds.
-                </p>
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <a
-                    href="https://vercel.com/new"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black text-white dark:bg-white dark:text-black font-bold text-xs shadow-xs"
-                  >
-                    <span>Import into Vercel</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                <div className="space-y-1.5 text-[11px]">
+                  <div>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Auth0 Callback URL: </span>
+                    <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">{currentCallback}</code>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Paystack Callback URL: </span>
+                    <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">{currentPaymentCallback}</code>
+                  </div>
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-slate-700 dark:text-slate-300">
-                    Vercel Project Environment Variables
+                    Environment Variables (.env / Hosting Secrets)
                   </span>
                   <button
-                    onClick={() => handleCopyText(sampleEnvText, 'env')}
+                    onClick={() => handleCopyText(initialEnvTemplate, 'env')}
                     className="text-[#F6821F] hover:underline flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
                   >
                     {copiedSection === 'env' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedSection === 'env' ? 'Copied' : 'Copy All'}</span>
+                    <span>{copiedSection === 'env' ? 'Copied' : 'Copy Template'}</span>
                   </button>
                 </div>
 
                 <pre className="p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-[11px] overflow-x-auto">
-                  {sampleEnvText}
+                  {initialEnvTemplate}
                 </pre>
               </div>
             </div>
@@ -394,10 +298,10 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
               <div>
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5 mb-1">
                   <Terminal className="w-4 h-4 text-[#F6821F]" />
-                  API Endpoints
+                  KRA PIN Checker Server Endpoints
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400">
-                  The local and hosted backend offers REST proxy endpoints for automated integrations.
+                  All lookup endpoints require an Auth0 session (10 free checks) or a Paystack Paid Check token (KSh 10/check).
                 </p>
               </div>
 
@@ -408,7 +312,8 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
                     <span>/api/kra/id-lookup</span>
                   </div>
                   <pre className="p-2 rounded bg-slate-900 text-slate-200 font-mono text-[10px] overflow-x-auto">
-{`curl -X POST https://your-domain.vercel.app/api/kra/id-lookup \\
+{`curl -X POST ${window.location.origin}/api/kra/id-lookup \\
+  -H "Authorization: Bearer YOUR_SESSION_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{"idNumber": "28941052", "taxpayerType": "KE"}'`}
                   </pre>
@@ -417,10 +322,11 @@ PAYSTACK_PUBLIC_KEY="pk_live_or_test_your_paystack_public_key"
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                   <div className="flex items-center gap-2 font-mono font-bold text-slate-900 dark:text-white mb-1">
                     <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px]">POST</span>
-                    <span>/api/kra/station-locator</span>
+                    <span>/api/kra/pin-verify</span>
                   </div>
                   <pre className="p-2 rounded bg-slate-900 text-slate-200 font-mono text-[10px] overflow-x-auto">
-{`curl -X POST https://your-domain.vercel.app/api/kra/station-locator \\
+{`curl -X POST ${window.location.origin}/api/kra/pin-verify \\
+  -H "Authorization: Bearer YOUR_SESSION_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{"pin": "A012345678Z"}'`}
                   </pre>
