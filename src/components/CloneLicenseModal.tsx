@@ -21,6 +21,7 @@ interface CloneLicenseModalProps {
   onClose: () => void;
   user: AuthUser | null;
   config: PublicAuthConfig | null;
+  initialLicense?: SiteLicenseRecord | null;
 }
 
 export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
@@ -28,6 +29,7 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
   onClose,
   user,
   config,
+  initialLicense = null,
 }) => {
   const [email, setEmail] = useState<string>(user?.email || '');
   const [targetDomain, setTargetDomain] = useState<string>('');
@@ -39,7 +41,7 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
     authorization_url: string;
     amountKes: number;
   } | null>(null);
-  const [issuedLicense, setIssuedLicense] = useState<SiteLicenseRecord | null>(null);
+  const [issuedLicense, setIssuedLicense] = useState<SiteLicenseRecord | null>(initialLicense);
   const [copiedKey, setCopiedKey] = useState(false);
 
   useEffect(() => {
@@ -49,45 +51,14 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
   }, [user?.email]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const handleMessage = (event: MessageEvent) => {
-      const origin = event.origin;
-      if (!origin.endsWith('.run.app') && !origin.includes('localhost') && origin !== window.location.origin) {
-        return;
-      }
-      if (event.data?.type === 'PAYSTACK_PAYMENT_SUCCESS' && event.data?.purchaseType === 'site_license') {
-        setPendingTx(null);
-        setError(null);
-        if (event.data.license) {
-          setIssuedLicense(event.data.license);
-        }
-      } else if (event.data?.type === 'PAYSTACK_PAYMENT_ERROR') {
-        setError(event.data.error || 'License payment was not completed.');
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [isOpen]);
+    if (initialLicense) {
+      setIssuedLicense(initialLicense);
+    }
+  }, [initialLicense]);
 
   if (!isOpen) return null;
 
   const licenseFeeKes = config?.pricing?.siteLicensePriceKes ?? 5000;
-
-  const openCheckoutPopup = (url: string) => {
-    const width = 500;
-    const height = 720;
-    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-    const popup = window.open(
-      url,
-      'kra_checker_license_checkout',
-      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-    );
-    if (!popup) {
-      setError('Popup was blocked. Use the "Open Paystack Window" button below to complete payment.');
-    }
-  };
 
   const handleBuyLicense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,15 +73,9 @@ export const CloneLicenseModal: React.FC<CloneLicenseModalProps> = ({
     setLoading(true);
     try {
       const res = await initializeSiteLicensePayment(cleanEmail, targetDomain.trim() || 'custom-domain');
-      setPendingTx({
-        reference: res.reference,
-        authorization_url: res.authorization_url,
-        amountKes: res.amountKes,
-      });
-      openCheckoutPopup(res.authorization_url);
+      window.location.assign(res.authorization_url);
     } catch (err: any) {
       setError(err.message || 'Unable to start Paystack checkout for site license.');
-    } finally {
       setLoading(false);
     }
   };
@@ -176,8 +141,8 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-700">
           <div className="flex items-center gap-2.5">
@@ -213,11 +178,11 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
               </li>
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Built-in Auth0 (10 Free Checks) + Paystack KSh 10/check monetization</span>
+                <span>Built-in Login (10 Free Checks) + Paystack KSh 10/check monetization</span>
               </li>
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Ready for your own Paystack &amp; Auth0 keys + custom domain deployment</span>
+                <span>Ready for your own Paystack &amp; Login keys + custom domain deployment</span>
               </li>
             </ul>
           </div>
@@ -276,11 +241,11 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => openCheckoutPopup(pendingTx.authorization_url)}
+                  onClick={() => window.location.assign(pendingTx.authorization_url)}
                   className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Paystack Window</span>
+                  <span>Continue to Paystack</span>
                 </button>
                 <button
                   type="button"
@@ -307,7 +272,7 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="founder@yourcompany.co.ke"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-base sm:text-xs"
                   />
                 </div>
               </div>
@@ -323,7 +288,7 @@ KRA_PIN_CONSUMER_SECRET="saved_on_server"
                     value={targetDomain}
                     onChange={(e) => setTargetDomain(e.target.value)}
                     placeholder="checker.yourbusiness.co.ke"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-base sm:text-xs font-mono"
                   />
                 </div>
               </div>

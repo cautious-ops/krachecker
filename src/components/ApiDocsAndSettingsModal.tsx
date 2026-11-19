@@ -88,8 +88,8 @@ KRA_PIN_CONSUMER_SECRET=""
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-[#F6821F] to-[#E86C10] text-white flex items-center justify-between">
           <div>
@@ -98,7 +98,7 @@ KRA_PIN_CONSUMER_SECRET=""
               <span>KRA PIN Checker — Initial Setup &amp; Gateway</span>
             </h3>
             <p className="text-xs text-white/90 mt-0.5">
-              Configure Auth0 &amp; Paystack environment keys, operating mode, and custom domain.
+              Verify Vercel / server environment keys, operating mode, and custom domain.
             </p>
           </div>
           <button
@@ -162,13 +162,13 @@ KRA_PIN_CONSUMER_SECRET=""
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  For security, secret keys are read from server environment variables (<code className="font-mono">.env</code> / hosting Secrets). KRA gateway keys are already saved on the server.
+                  Add these keys in <strong>Vercel → Project Settings → Environment Variables</strong> (or <code className="font-mono">.env</code>) and redeploy. KRA gateway defaults are pre-saved on the server and overridden automatically if you set <code className="font-mono">KRA_*</code> env vars.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <StatusRow label="Auth0 Domain" envName="AUTH0_DOMAIN" ok={setup?.auth0Domain} />
-                  <StatusRow label="Auth0 Client ID" envName="AUTH0_CLIENT_ID" ok={setup?.auth0ClientId} />
-                  <StatusRow label="Auth0 Client Secret" envName="AUTH0_CLIENT_SECRET" ok={setup?.auth0ClientSecret} />
+                  <StatusRow label="Login Domain" envName="AUTH0_DOMAIN" ok={setup?.auth0Domain} />
+                  <StatusRow label="Login Client ID" envName="AUTH0_CLIENT_ID" ok={setup?.auth0ClientId} />
+                  <StatusRow label="Login Client Secret" envName="AUTH0_CLIENT_SECRET" ok={setup?.auth0ClientSecret} />
                   <StatusRow label="Paystack Secret Key" envName="PAYSTACK_SECRET_KEY" ok={setup?.paystackSecretKey} />
                   <StatusRow label="Paystack Public Key" envName="PAYSTACK_PUBLIC_KEY" ok={setup?.paystackPublicKey} />
                   <StatusRow label="KRA ID & PIN Keys" envName="KRA_ID / KRA_PIN" ok={setup?.kraKeysSaved ?? true} />
@@ -229,7 +229,7 @@ KRA_PIN_CONSUMER_SECRET=""
                   value={formData.domain || ''}
                   onChange={(e) => setFormData({ ...formData, domain: e.target.value })}
                   placeholder="krachecker.mwashcyber.co.ke"
-                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-xs text-slate-900 dark:text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-base sm:text-xs text-slate-900 dark:text-white"
                 />
               </div>
 
@@ -258,11 +258,11 @@ KRA_PIN_CONSUMER_SECRET=""
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
                   <Server className="w-4 h-4 text-[#F6821F]" />
-                  <span>Auth0 &amp; Paystack Callback URLs</span>
+                  <span>Login &amp; Paystack Callback URLs</span>
                 </h4>
                 <div className="space-y-1.5 text-[11px]">
                   <div>
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">Auth0 Callback URL: </span>
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">Login Allowed Callback URL: </span>
                     <code className="font-mono bg-slate-200/70 dark:bg-slate-900 px-1.5 py-0.5 rounded break-all">{currentCallback}</code>
                   </div>
                   <div>
@@ -301,7 +301,7 @@ KRA_PIN_CONSUMER_SECRET=""
                   KRA PIN Checker Server Endpoints
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400">
-                  All lookup endpoints require an Auth0 session (10 free checks) or a Paystack Paid Check token (KSh 10/check).
+                  All lookup endpoints require a logged-in session (10 free checks) or a Paystack Paid Check token (KSh 10/check).
                 </p>
               </div>
 

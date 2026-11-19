@@ -46,7 +46,7 @@ export const SeoFooter: React.FC<SeoFooterProps> = ({
             <CreditCard className="w-4 h-4 text-[#0BA4DB] mb-1.5" />
             <h3 className="font-bold text-slate-900 dark:text-white text-xs mb-1">10 Free + KSh 10/Check</h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Sign in with Auth0 for 10 free checks, or pay KSh 10 per check directly via Paystack (M-Pesa &amp; Cards).
+              Login for 10 free checks, or pay KSh 10 per check directly via Paystack (M-Pesa &amp; Cards).
             </p>
           </div>
 
@@ -72,7 +72,7 @@ export const SeoFooter: React.FC<SeoFooterProps> = ({
                 How does checking &amp; pricing work?
               </strong>
               <p className="text-slate-600 dark:text-slate-400">
-                Sign in with Auth0 to receive <strong>10 free checks</strong>. After your 10 free checks are used, extra checks are <strong>KSh 10 per check</strong> via Paystack. Users who prefer not to sign in can pay KSh 10 per check directly.
+                Log in to receive <strong>10 free checks</strong>. After your 10 free checks are used, extra checks are <strong>KSh 10 per check</strong> via Paystack. Users who prefer not to log in can pay KSh 10 per check directly.
               </p>
             </div>
 
@@ -99,7 +99,7 @@ export const SeoFooter: React.FC<SeoFooterProps> = ({
                 Can I clone KRA PIN Checker for my own cyber or business?
               </strong>
               <p className="text-slate-600 dark:text-slate-400">
-                Yes! You can purchase a commercial clone license for KSh {siteLicensePriceKes.toLocaleString()} via Paystack, plug in your own Auth0 &amp; Paystack keys during initial setup, and deploy on your custom domain.
+                Yes! You can purchase a commercial clone license for KSh {siteLicensePriceKes.toLocaleString()} via Paystack, plug in your own Login &amp; Paystack keys during initial setup, and deploy on your custom domain.
               </p>
             </div>
           </div>
@@ -112,7 +112,7 @@ export const SeoFooter: React.FC<SeoFooterProps> = ({
             <div>
               <div className="font-bold text-xs">Clone KRA PIN Checker for Your Own Business</div>
               <div className="text-[11px] text-slate-300">
-                Includes Auth0 10-free-check metering, Paystack KSh 10/check checkout, and saved KRA gateway setup.
+                Includes 10-free-check login metering, Paystack KSh 10/check checkout, and saved KRA gateway setup.
               </div>
             </div>
           </div>

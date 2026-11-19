@@ -26,7 +26,7 @@ export const CreditsBanner: React.FC<CreditsBannerProps> = ({
           </div>
           <div>
             <div className="text-sm font-bold text-slate-900 dark:text-white">
-              Sign in with Auth0 (10 Free Checks) or Pay KSh {pricePerCheckKes} per Check
+              Login for 10 Free Checks or Pay KSh {pricePerCheckKes} per Check
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Logged-in users get 10 free checks; after 10 checks, all others are KSh {pricePerCheckKes} each via Paystack. Or skip login and pay per check.
@@ -41,7 +41,7 @@ export const CreditsBanner: React.FC<CreditsBannerProps> = ({
             className="px-3.5 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Sign In (10 Free)</span>
+            <span>Login (10 Free)</span>
           </button>
 
           <button
@@ -98,7 +98,7 @@ export const CreditsBanner: React.FC<CreditsBannerProps> = ({
             </span>
             <span className="text-[11px] font-mono font-normal text-slate-500 dark:text-slate-400">
               {isGuest
-                ? `(Paid Pass: ${paidRem} • Or sign in for 10 free)`
+                ? `(Paid Pass: ${paidRem} • Or login for 10 free)`
                 : `(Free: ${freeRem}/${freeAllowance} • Paid: ${paidRem})`}
             </span>
           </div>
@@ -123,7 +123,7 @@ export const CreditsBanner: React.FC<CreditsBannerProps> = ({
             onClick={onOpenAuth}
             className="px-3 py-2 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] text-white font-bold text-xs cursor-pointer transition-colors"
           >
-            Sign In (10 Free)
+            Login (10 Free)
           </button>
         )}
         <button

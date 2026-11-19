@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { CheckCircle2, AlertCircle, PackageCheck, Settings } from 'lucide-react';
+import { CheckCircle2, AlertCircle, PackageCheck, Settings, X } from 'lucide-react';
 import { Header } from './components/Header';
 import { CreditsBanner } from './components/CreditsBanner';
 import { TabNavigation, ActiveTab } from './components/TabNavigation';
@@ -12,12 +12,14 @@ import { Auth0Modal } from './components/Auth0Modal';
 import { PaystackModal } from './components/PaystackModal';
 import { CloneLicenseModal } from './components/CloneLicenseModal';
 import { SeoFooter } from './components/SeoFooter';
-import { ApiSettings, ActivityCheckLog, AuthUser, CreditsSummary, PublicAuthConfig } from './types';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { ApiSettings, ActivityCheckLog, AuthUser, CreditsSummary, PublicAuthConfig, SiteLicenseRecord } from './types';
 import { getStoredApiSettings } from './services/kraApi';
 import {
   fetchPublicAuthConfig,
   fetchCurrentSession,
   setStoredSessionToken,
+  verifyPaystackPayment,
   logoutSession,
 } from './services/authAndBilling';
 
@@ -43,7 +45,9 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isPaystackModalOpen, setIsPaystackModalOpen] = useState<boolean>(false);
   const [isCloneModalOpen, setIsCloneModalOpen] = useState<boolean>(false);
+  const [returnedLicense, setReturnedLicense] = useState<SiteLicenseRecord | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [redirectNotice, setRedirectNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Cross-tab prefilled values
   const [targetPinForVerify, setTargetPinForVerify] = useState<string>('');
@@ -59,7 +63,7 @@ export default function App() {
     return [];
   });
 
-  // Load Auth0 / Paystack config and current user session
+  // Load Auth / Paystack config and current user session
   const refreshSession = useCallback(async () => {
     try {
       const [cfg, session] = await Promise.all([
@@ -79,38 +83,70 @@ export default function App() {
     }
   }, []);
 
+  // Process same-page Login & Paystack redirect results on load
   useEffect(() => {
+    let urlChanged = false;
+
+    if (window.location.hash && window.location.hash.includes('auth_token=')) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const token = hashParams.get('auth_token');
+      if (token) {
+        setStoredSessionToken(token);
+      }
+      urlChanged = true;
+    }
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const authStatus = searchParams.get('auth_status');
+    const returnedAuthError = searchParams.get('auth_error');
+    const paymentStatus = searchParams.get('payment_status');
+    const purchaseType = searchParams.get('purchase_type');
+    const checksAdded = searchParams.get('checks_added');
+    const paymentError = searchParams.get('payment_error');
+    const reference = searchParams.get('reference');
+
+    if (authStatus || returnedAuthError || paymentStatus) {
+      urlChanged = true;
+    }
+
+    if (urlChanged) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+
+    if (returnedAuthError) {
+      setAuthError(returnedAuthError);
+      setIsAuthModalOpen(true);
+    } else if (authStatus === 'success') {
+      setRedirectNotice({
+        type: 'success',
+        message: 'Logged in! Your account checks are ready.',
+      });
+    }
+
+    if (paymentStatus === 'error') {
+      setRedirectNotice({
+        type: 'error',
+        message: paymentError || 'Payment was not completed.',
+      });
+    } else if (paymentStatus === 'success') {
+      if (purchaseType === 'site_license' && reference) {
+        verifyPaystackPayment(reference)
+          .then((res) => {
+            if (res.license) {
+              setReturnedLicense(res.license);
+              setIsCloneModalOpen(true);
+            }
+          })
+          .catch(() => {});
+      } else {
+        setRedirectNotice({
+          type: 'success',
+          message: `Payment confirmed! +${checksAdded || '1'} check(s) credited to your account.`,
+        });
+      }
+    }
+
     void refreshSession();
-  }, [refreshSession]);
-
-  // Listen for Auth0 OAuth popup postMessage
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      const origin = event.origin;
-      if (!origin.endsWith('.run.app') && !origin.includes('localhost') && origin !== window.location.origin) {
-        return;
-      }
-
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
-        if (event.data.token) {
-          setStoredSessionToken(event.data.token);
-        }
-        if (event.data.user) {
-          setUser(event.data.user);
-        }
-        if (event.data.credits) {
-          setCredits(event.data.credits);
-        }
-        setAuthError(null);
-        setIsAuthModalOpen(false);
-        void refreshSession();
-      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
-        setAuthError(event.data.error || 'Auth0 sign-in failed.');
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
   }, [refreshSession]);
 
   // Dark mode effect
@@ -198,8 +234,8 @@ export default function App() {
   const setup = authConfig?.setupStatus;
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200">
-      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-6 md:py-8">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased transition-colors duration-200 overflow-x-hidden">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 md:py-8 pb-24 md:pb-8">
         {/* Top Header */}
         <Header
           darkMode={darkMode}
@@ -214,7 +250,34 @@ export default function App() {
           onLogout={handleLogout}
         />
 
-        {/* Auth0 & Credits Status Strip */}
+        {redirectNotice && (
+          <div
+            className={`mb-4 p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-semibold ${
+              redirectNotice.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-200'
+                : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {redirectNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+              )}
+              <span>{redirectNotice.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRedirectNotice(null)}
+              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Login & Credits Status Strip */}
         <CreditsBanner
           user={user}
           credits={credits}
@@ -281,7 +344,7 @@ export default function App() {
                     KRA PIN Checker — Initial Setup &amp; Cloning
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Configure your Auth0 &amp; Paystack environment keys, or purchase a commercial license to clone this site.
+                    Configure your Login &amp; Paystack Vercel environment variables, or purchase a commercial license to clone this site.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -305,11 +368,11 @@ export default function App() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2">
                   <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                    1. Auth0 &amp; Paystack Keys Status
+                    1. Login &amp; Paystack Keys Status
                   </h3>
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span>Auth0 Keys (AUTH0_DOMAIN / ID / SECRET)</span>
+                      <span>Login Keys (AUTH0_DOMAIN / ID / SECRET)</span>
                       {setup?.auth0Domain && setup?.auth0ClientId && setup?.auth0ClientSecret ? (
                         <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
                           <CheckCircle2 className="w-3.5 h-3.5" /> Ready
@@ -346,7 +409,7 @@ export default function App() {
                     2. Pricing &amp; Clone Licensing
                   </h3>
                   <ul className="space-y-1 text-slate-600 dark:text-slate-300">
-                    <li>• Auth0 Login: <strong>10 Free Checks</strong> per account</li>
+                    <li>• User Login: <strong>10 Free Checks</strong> per account</li>
                     <li>• Paid Check: <strong>KSh {pricePerCheck} per check</strong> (with or without login)</li>
                     <li>• Site Clone License: <strong>KSh {licensePrice.toLocaleString()}</strong> one-time via Paystack</li>
                   </ul>
@@ -389,6 +452,7 @@ export default function App() {
           onClose={() => setIsCloneModalOpen(false)}
           user={user}
           config={authConfig}
+          initialLicense={returnedLicense}
         />
 
         {/* Initial Setup & Gateway Preferences Modal */}
@@ -399,6 +463,8 @@ export default function App() {
           authConfig={authConfig}
           onUpdateSettings={setApiSettings}
         />
+
+        <OfflineIndicator />
       </div>
     </div>
   );

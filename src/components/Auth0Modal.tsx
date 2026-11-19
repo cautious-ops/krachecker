@@ -30,7 +30,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
   const combinedError = localError || authError;
   const pricePerCheck = config?.pricing?.pricePerCheckKes ?? 10;
 
-  const handleContinueWithAuth0 = async () => {
+  const handleContinueWithLogin = async () => {
     setLoading(true);
     setLocalError(null);
     onClearError();
@@ -40,29 +40,15 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
       if (!res.url) {
         setLocalError(
           res.message ||
-            'Auth0 keys (AUTH0_DOMAIN, AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET) are not configured on the server yet.'
+            'Login environment keys are not configured on the server yet. See the Setup tab.'
         );
         setLoading(false);
         return;
       }
 
-      const width = 520;
-      const height = 680;
-      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-
-      const popup = window.open(
-        res.url,
-        'kra_checker_auth0_login',
-        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-      );
-
-      if (!popup) {
-        setLocalError('Popup was blocked by your browser. Please allow popups for this site to sign in with Auth0.');
-      }
+      window.location.assign(res.url);
     } catch (err: any) {
-      setLocalError(err.message || 'Unable to start Auth0 login flow.');
-    } finally {
+      setLocalError(err.message || 'Unable to start login flow.');
       setLoading(false);
     }
   };
@@ -74,8 +60,8 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-[#F6821F] to-[#E86C10] text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -83,8 +69,8 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold leading-tight">Sign in to KRA PIN Checker</h3>
-              <p className="text-xs text-white/90">Sign in with Auth0 or pay KSh {pricePerCheck} per check</p>
+              <h3 className="text-lg font-bold leading-tight">Login to KRA PIN Checker</h3>
+              <p className="text-xs text-white/90">Login for 10 free checks or pay KSh {pricePerCheck} per check</p>
             </div>
           </div>
           <button
@@ -102,10 +88,10 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
             <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50">
               <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 mb-1">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Auth0: 10 Free</span>
+                <span>Login: 10 Free</span>
               </div>
               <p className="text-[11px] text-emerald-800/80 dark:text-emerald-200/80">
-                Sign in with Auth0 to get 10 free checks. After 10, pay KSh {pricePerCheck}/check.
+                Log in to get 10 free checks. After 10, pay KSh {pricePerCheck}/check via Paystack.
               </p>
             </div>
 
@@ -130,12 +116,12 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
           {config && !config.auth0Configured && (
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs space-y-1.5">
               <div className="font-bold text-amber-900 dark:text-amber-200">
-                Initial Auth0 Setup Required
+                Initial Login Setup Required
               </div>
               <p className="text-[11px] text-amber-800 dark:text-amber-300">
                 Add <code className="font-mono font-bold">AUTH0_DOMAIN</code>,{' '}
                 <code className="font-mono font-bold">AUTH0_CLIENT_ID</code>, and{' '}
-                <code className="font-mono font-bold">AUTH0_CLIENT_SECRET</code> in your server environment variables (see API &amp; Setup tab).
+                <code className="font-mono font-bold">AUTH0_CLIENT_SECRET</code> in your Vercel / server environment variables (see Setup tab).
               </p>
             </div>
           )}
@@ -143,7 +129,7 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
           <div className="space-y-2.5">
             <button
               type="button"
-              onClick={handleContinueWithAuth0}
+              onClick={handleContinueWithLogin}
               disabled={loading}
               id="auth0-continue-btn"
               className="w-full py-3 px-5 rounded-xl bg-[#F6821F] hover:bg-[#E86C10] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-orange-500/20 transition-all cursor-pointer"
@@ -151,14 +137,12 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
               {loading ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Opening Auth0 Login...</span>
+                  <span>Opening Login...</span>
                 </>
               ) : (
                 <>
                   <LogIn className="w-4 h-4" />
-                  <span>
-                    Sign In with Auth0 (10 Free Checks)
-                  </span>
+                  <span>Login (10 Free Checks)</span>
                   <ExternalLink className="w-3.5 h-3.5 opacity-80" />
                 </>
               )}
@@ -178,10 +162,10 @@ export const Auth0Modal: React.FC<Auth0ModalProps> = ({
             </button>
           </div>
 
-          {/* Callback URL Reference for Auth0 Dashboard */}
+          {/* Callback URL Reference */}
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold">Auth0 Allowed Callback URL:</span>
+              <span className="font-semibold">Allowed Login Callback URL:</span>
               <button
                 type="button"
                 onClick={handleCopyCallback}

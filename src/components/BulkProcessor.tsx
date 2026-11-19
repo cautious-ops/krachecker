@@ -63,7 +63,7 @@ export const BulkProcessor: React.FC<BulkProcessorProps> = ({
     }
 
     if (!credits) {
-      setNotice('Please sign in with Auth0 (10 free checks) or pay KSh 10 per check via Paystack.');
+      setNotice('Please login (10 free checks) or pay KSh 10 per check via Paystack.');
       onRequireAuth();
       return;
     }

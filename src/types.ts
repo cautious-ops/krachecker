@@ -83,6 +83,7 @@ export interface IdLookupResult {
   ErrorMessage?: string;
   isSimulated?: boolean;
   _credits?: CreditsSummary;
+  _sessionToken?: string;
 }
 
 export interface PinVerifyResult {
@@ -97,6 +98,7 @@ export interface PinVerifyResult {
   Message?: string;
   isSimulated?: boolean;
   _credits?: CreditsSummary;
+  _sessionToken?: string;
 }
 
 export interface StationLookupResult {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Moon, Sun, Settings, PackageCheck, Radio, Sparkles, LogIn, LogOut, CreditCard, User } from 'lucide-react';
 import { ApiSettings, AuthUser, CreditsSummary } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   darkMode: boolean;
@@ -60,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="mb-6">
       {/* Top Banner with Orange-Amber KRA Brand Gradient */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F6821F] via-[#E86C10] to-[#D95F07] p-5 md:p-6 text-white shadow-lg shadow-orange-500/10">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F6821F] via-[#E86C10] to-[#D95F07] p-4 sm:p-5 md:p-6 text-white shadow-lg shadow-orange-500/10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-xs font-semibold tracking-wide uppercase mb-2.5">
@@ -114,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span>KRA PIN Checker</span>
           )}
           <span className="text-slate-300 dark:text-slate-700">•</span>
-          <span className="hidden sm:inline">10 Free (Auth0) • KSh 10 / Check</span>
+          <span className="hidden sm:inline">10 Free (Login) • KSh 10 / Check</span>
         </div>
 
         <div className="flex items-center gap-2 ml-auto flex-wrap">
@@ -161,9 +162,11 @@ export const Header: React.FC<HeaderProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6821F] hover:bg-[#E86C10] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In (Auth0)</span>
+              <span>Login</span>
             </button>
           )}
+
+          <PWAInstallButton />
 
           {/* Clone Site License Button */}
           <button

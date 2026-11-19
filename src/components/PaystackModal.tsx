@@ -36,6 +36,8 @@ const CHECK_PACKS = [
   { checks: 10, amountKes: 100, label: 'Pro Pack', badge: '10 Checks' },
 ];
 
+const DEFAULT_SKIP_LOGIN_EMAIL = 'mwashcyber@gmail.com';
+
 export const PaystackModal: React.FC<PaystackModalProps> = ({
   isOpen,
   onClose,
@@ -46,7 +48,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
   onSessionCreated,
 }) => {
   const [selectedChecks, setSelectedChecks] = useState<number>(1);
-  const [guestEmail, setGuestEmail] = useState<string>('');
+  const [guestEmail, setGuestEmail] = useState<string>(DEFAULT_SKIP_LOGIN_EMAIL);
   const [activeTab, setActiveTab] = useState<'buy' | 'history'>('buy');
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -70,89 +72,31 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
       .catch(() => {});
   }, [isOpen, user?.sub]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleMessage = (event: MessageEvent) => {
-      const origin = event.origin;
-      if (!origin.endsWith('.run.app') && !origin.includes('localhost') && origin !== window.location.origin) {
-        return;
-      }
-      if (event.data?.type === 'PAYSTACK_PAYMENT_SUCCESS' && event.data?.purchaseType !== 'site_license') {
-        setPendingTx(null);
-        setError(null);
-        if (event.data.guestToken) {
-          setStoredSessionToken(event.data.guestToken);
-        }
-        if (event.data.user && event.data.credits) {
-          onSessionCreated(event.data.user, event.data.credits);
-        } else if (event.data.credits) {
-          onCreditsUpdated(event.data.credits);
-        }
-
-        setSuccessNotice(
-          `Payment confirmed! +${event.data.checksAdded || selectedChecks} check(s) credited to your balance.`
-        );
-
-        fetchPaymentHistory()
-          .then((d) => {
-            setTransactions(d.transactions || []);
-            if (d.credits) onCreditsUpdated(d.credits, d.transactions);
-          })
-          .catch(() => {});
-      } else if (event.data?.type === 'PAYSTACK_PAYMENT_ERROR') {
-        setError(event.data.error || 'Paystack payment could not be completed.');
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [isOpen, selectedChecks, onCreditsUpdated, onSessionCreated]);
-
   if (!isOpen) return null;
 
   const pricePerCheck = config?.pricing?.pricePerCheckKes ?? 10;
   const totalKes = selectedChecks * pricePerCheck;
 
-  const openCheckoutPopup = (url: string) => {
-    const width = 500;
-    const height = 720;
-    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
-    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
-    const popup = window.open(
-      url,
-      'kra_checker_paystack_checkout',
-      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-    );
-    if (!popup) {
-      setError('Popup was blocked. Use the "Open Paystack Window" button below to complete payment.');
-    }
-  };
-
   const handleStartCheckout = async () => {
     setError(null);
     setSuccessNotice(null);
 
+    let effectiveEmail: string | undefined;
     if (!user) {
-      const cleanEmail = guestEmail.trim();
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        setError('Please enter your email address for the Paystack receipt before paying.');
+      const cleanEmail = guestEmail.trim() || DEFAULT_SKIP_LOGIN_EMAIL;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError('Please enter a valid email address for the Paystack receipt before paying.');
         return;
       }
+      effectiveEmail = cleanEmail;
     }
 
     setLoading(true);
     try {
-      const data = await initializePaystackPayment(selectedChecks, user ? undefined : guestEmail.trim());
-      setPendingTx({
-        reference: data.reference,
-        authorization_url: data.authorization_url,
-        amountKes: data.amountKes,
-        checksCount: data.checksCount,
-      });
-      openCheckoutPopup(data.authorization_url);
+      const data = await initializePaystackPayment(selectedChecks, effectiveEmail);
+      window.location.assign(data.authorization_url);
     } catch (err: any) {
       setError(err.message || 'Failed to start Paystack payment.');
-    } finally {
       setLoading(false);
     }
   };
@@ -165,8 +109,8 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
     try {
       const res = await verifyPaystackPayment(pendingTx.reference);
       if (res.ok) {
-        if (res.guestToken) {
-          setStoredSessionToken(res.guestToken);
+        if (res._sessionToken || res.guestToken) {
+          setStoredSessionToken(res._sessionToken || res.guestToken || null);
         }
         if (res.user && res.credits) {
           onSessionCreated(res.user, res.credits);
@@ -192,8 +136,8 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-xs">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] overflow-hidden flex flex-col shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-[#0BA4DB] via-[#098EC0] to-[#0776A0] text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -251,7 +195,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
               <div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {user.isGuest ? 'Paid Pass' : 'Signed in as'}{' '}
+                  {user.isGuest ? 'Paid Pass' : 'Logged in as'}{' '}
                   <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong>
                 </div>
                 <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-0.5">
@@ -312,8 +256,8 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                       type="email"
                       value={guestEmail}
                       onChange={(e) => setGuestEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#0BA4DB]"
+                      placeholder="mwashcyber@gmail.com"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#0BA4DB]"
                     />
                   </div>
                 </div>
@@ -381,11 +325,11 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => openCheckoutPopup(pendingTx.authorization_url)}
+                      onClick={() => window.location.assign(pendingTx.authorization_url)}
                       className="flex-1 py-2.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-sky-300 dark:border-sky-700 text-sky-700 dark:text-sky-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open Paystack Window</span>
+                      <span>Continue to Paystack</span>
                     </button>
                     <button
                       type="button"

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import type { SessionPayload } from './auth';
 
 export const FREE_CHECKS_ALLOWANCE = 10;
 export const PRICE_PER_CHECK_KES = 10;
@@ -18,6 +19,7 @@ export interface UserRecord {
   freeChecksRemaining: number;
   paidChecksRemaining: number;
   totalChecksUsed: number;
+  creditedRefs?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -53,8 +55,19 @@ interface DatabaseSchema {
   licenses: Record<string, SiteLicenseRecord>;
 }
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'kra-checker-db.json');
+function resolveDataDir(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join('/tmp', 'kra-checker-data');
+  }
+  return path.join(process.cwd(), 'data');
+}
+
+let activeDataDir = resolveDataDir();
+let diskPersistenceEnabled = true;
+
+function getDbFilePath(): string {
+  return path.join(activeDataDir, 'kra-checker-db.json');
+}
 
 let db: DatabaseSchema = {
   users: {},
@@ -64,17 +77,50 @@ let db: DatabaseSchema = {
 
 let writeChain: Promise<void> = Promise.resolve();
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureDataDir(): boolean {
+  if (!diskPersistenceEnabled) return false;
+  try {
+    if (!fs.existsSync(activeDataDir)) {
+      fs.mkdirSync(activeDataDir, { recursive: true });
+    }
+    return true;
+  } catch {
+    const tmpFallback = path.join('/tmp', 'kra-checker-data');
+    if (activeDataDir !== tmpFallback) {
+      activeDataDir = tmpFallback;
+      try {
+        if (!fs.existsSync(activeDataDir)) {
+          fs.mkdirSync(activeDataDir, { recursive: true });
+        }
+        return true;
+      } catch {
+        diskPersistenceEnabled = false;
+        return false;
+      }
+    }
+    diskPersistenceEnabled = false;
+    return false;
+  }
+}
+
+function persistDbSync(): void {
+  if (!ensureDataDir()) return;
+  try {
+    const dbFile = getDbFilePath();
+    const tmpFile = `${dbFile}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tmpFile, dbFile);
+  } catch (err) {
+    console.warn('[Store] Sync persist skipped:', (err as Error).message);
   }
 }
 
 function loadDbFromDisk(): void {
-  ensureDataDir();
-  if (fs.existsSync(DB_FILE)) {
+  if (!ensureDataDir()) return;
+  const dbFile = getDbFilePath();
+  if (fs.existsSync(dbFile)) {
     try {
-      const raw = fs.readFileSync(DB_FILE, 'utf8');
+      const raw = fs.readFileSync(dbFile, 'utf8');
       const parsed = JSON.parse(raw);
       db = {
         users: parsed.users || {},
@@ -82,7 +128,7 @@ function loadDbFromDisk(): void {
         licenses: parsed.licenses || {},
       };
     } catch (err) {
-      console.error('[Store] Failed to load DB file, initializing fresh store:', err);
+      console.warn('[Store] Failed to load DB file, initializing fresh store:', (err as Error).message);
       db = { users: {}, transactions: {}, licenses: {} };
     }
   } else {
@@ -90,23 +136,18 @@ function loadDbFromDisk(): void {
   }
 }
 
-function persistDbSync(): void {
-  ensureDataDir();
-  const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmpFile, DB_FILE);
-}
-
 function schedulePersist(): Promise<void> {
+  if (!diskPersistenceEnabled) return Promise.resolve();
   writeChain = writeChain
     .then(async () => {
-      ensureDataDir();
-      const tmpFile = `${DB_FILE}.tmp`;
+      if (!ensureDataDir()) return;
+      const dbFile = getDbFilePath();
+      const tmpFile = `${dbFile}.tmp`;
       await fs.promises.writeFile(tmpFile, JSON.stringify(db, null, 2), 'utf8');
-      await fs.promises.rename(tmpFile, DB_FILE);
+      await fs.promises.rename(tmpFile, dbFile);
     })
     .catch((err) => {
-      console.error('[Store] Persist error:', err);
+      console.warn('[Store] Persist warning:', (err as Error).message);
     });
   return writeChain;
 }
@@ -127,6 +168,48 @@ export function getUserCreditsSummary(user: UserRecord) {
 
 export function getUserBySub(sub: string): UserRecord | null {
   return db.users[sub] || null;
+}
+
+export function hydrateUserFromSession(session: SessionPayload): UserRecord {
+  const existing = db.users[session.sub];
+  const sessionUpdatedMs = session.updatedAt ? Date.parse(session.updatedAt) : 0;
+  const existingUpdatedMs = existing?.updatedAt ? Date.parse(existing.updatedAt) : 0;
+
+  if (existing && (!sessionUpdatedMs || existingUpdatedMs >= sessionUpdatedMs)) {
+    return existing;
+  }
+
+  const now = session.updatedAt || new Date().toISOString();
+  const isGuest = Boolean(session.isGuest || session.sub.startsWith('guest:'));
+
+  const hydrated: UserRecord = {
+    sub: session.sub,
+    email: session.email,
+    name: session.name || (isGuest ? 'Paid Check Pass' : session.email.split('@')[0] || 'KRA Checker User'),
+    picture: session.picture,
+    isGuest,
+    freeChecksRemaining:
+      typeof session.freeChecksRemaining === 'number'
+        ? Math.max(0, session.freeChecksRemaining)
+        : isGuest
+        ? 0
+        : FREE_CHECKS_ALLOWANCE,
+    paidChecksRemaining:
+      typeof session.paidChecksRemaining === 'number'
+        ? Math.max(0, session.paidChecksRemaining)
+        : 0,
+    totalChecksUsed:
+      typeof session.totalChecksUsed === 'number'
+        ? Math.max(0, session.totalChecksUsed)
+        : 0,
+    creditedRefs: Array.isArray(session.creditedRefs) ? [...session.creditedRefs] : existing?.creditedRefs || [],
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+
+  db.users[session.sub] = hydrated;
+  void schedulePersist();
+  return hydrated;
 }
 
 export function upsertAuth0User(profile: {
@@ -157,6 +240,7 @@ export function upsertAuth0User(profile: {
     freeChecksRemaining: FREE_CHECKS_ALLOWANCE,
     paidChecksRemaining: 0,
     totalChecksUsed: 0,
+    creditedRefs: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -181,9 +265,10 @@ export function ensureGuestUser(guestSub: string, email: string): UserRecord {
     email,
     name: 'Paid Check Pass',
     isGuest: true,
-    freeChecksRemaining: 0, // No free checks without Auth0 login
+    freeChecksRemaining: 0, // No free checks without login
     paidChecksRemaining: 0,
     totalChecksUsed: 0,
+    creditedRefs: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -284,12 +369,16 @@ export function markTransactionVerified(
     db.transactions[reference] = tx;
   }
 
-  if (tx.status === 'success') {
+  const targetUserSub = tx.userSub || details.userSub || '';
+  let existingUser = targetUserSub ? db.users[targetUserSub] || null : null;
+
+  if (tx.status === 'success' || (existingUser?.creditedRefs && existingUser.creditedRefs.includes(reference))) {
     const existingLicense = tx.licenseKey ? db.licenses[tx.licenseKey] : undefined;
+    tx.status = 'success';
     return {
       alreadyProcessed: true,
       transaction: tx,
-      user: db.users[tx.userSub] || null,
+      user: existingUser,
       license: existingLicense,
     };
   }
@@ -316,18 +405,22 @@ export function markTransactionVerified(
     return {
       alreadyProcessed: false,
       transaction: tx,
-      user: db.users[tx.userSub] || null,
+      user: existingUser,
       license,
     };
   }
 
-  let user = db.users[tx.userSub] || null;
-  if (!user && tx.userSub && tx.userSub.startsWith('guest:')) {
-    user = ensureGuestUser(tx.userSub, tx.email);
+  if (!existingUser && targetUserSub && targetUserSub.startsWith('guest:')) {
+    existingUser = ensureGuestUser(targetUserSub, tx.email || details.email || '');
   }
-  if (user) {
-    user.paidChecksRemaining += tx.checksCount;
-    user.updatedAt = now;
+  if (existingUser) {
+    existingUser.paidChecksRemaining += tx.checksCount;
+    const refs = existingUser.creditedRefs || [];
+    if (!refs.includes(reference)) {
+      refs.push(reference);
+    }
+    existingUser.creditedRefs = refs.slice(-25);
+    existingUser.updatedAt = now;
   }
 
   void schedulePersist();
@@ -335,7 +428,7 @@ export function markTransactionVerified(
   return {
     alreadyProcessed: false,
     transaction: tx,
-    user,
+    user: existingUser,
   };
 }
 

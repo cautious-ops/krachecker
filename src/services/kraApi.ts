@@ -1,12 +1,12 @@
 import { TaxpayerType, IdLookupResult, PinVerifyResult, ApiSettings, CreditsSummary } from '../types';
-import { getAuthHeaders } from './authAndBilling';
+import { getAuthHeaders, setStoredSessionToken } from './authAndBilling';
 
 const SETTINGS_KEY = 'kra_pin_checker_settings';
 
 export class KraAuthRequiredError extends Error {
   code = 'AUTH_REQUIRED' as const;
   constructor(
-    message = 'Please sign in with Auth0 (10 free checks) or pay KSh 10 per check via Paystack.'
+    message = 'Please login (10 free checks) or pay KSh 10 per check via Paystack.'
   ) {
     super(message);
     this.name = 'KraAuthRequiredError';
@@ -29,13 +29,13 @@ export class KraPaymentRequiredError extends Error {
 export const DEFAULT_API_SETTINGS: ApiSettings = {
   mode: 'live',
   domain: 'krachecker.mwashcyber.co.ke',
-  appUrl: 'https://krachecker.mwashcyber.co.ke',
-  idConsumerKey: 'coj6mZALLuwJXAHNcZ3nXKxCdymRndlMoQoxX7YmAJWDnZ5w',
-  idConsumerSecret: 'cCjQ6zoDwQBjRMdQ1A3ZHq79HvCjDkULMsq40U3PfAUdHgEQfISAMIZqZTZPGodZ',
-  pinConsumerKey: 'lCogU8wvW7EcjFdCTWt6xZGtLCZIpyi50fAIBIjUUZ9rwfBj',
-  pinConsumerSecret: 'gvXDXZJRKmNqWqrte4NrQAaG0ibxogvhoRTsHMv8CHrqShKbjKoWvz0VkxJ3nlwt',
-  officeConsumerKey: 'wGfmzC7zmNntk1aMZFaJ7oHsh76DIlRyKvRlwZKfS3202VZQ',
-  officeConsumerSecret: 'A7WdLmgDOlxoenjYdIjUYjyFXxToBLjWXoyVQts6zlkGxiQoZ9GMWHIs9vpPt0Ga',
+  appUrl: '',
+  idConsumerKey: '',
+  idConsumerSecret: '',
+  pinConsumerKey: '',
+  pinConsumerSecret: '',
+  officeConsumerKey: '',
+  officeConsumerSecret: '',
 };
 
 export function getStoredApiSettings(): ApiSettings {
@@ -45,15 +45,9 @@ export function getStoredApiSettings(): ApiSettings {
       const parsed = JSON.parse(data);
       return {
         ...DEFAULT_API_SETTINGS,
-        ...parsed,
-        idConsumerKey: parsed.idConsumerKey || DEFAULT_API_SETTINGS.idConsumerKey,
-        idConsumerSecret: parsed.idConsumerSecret || DEFAULT_API_SETTINGS.idConsumerSecret,
-        pinConsumerKey: parsed.pinConsumerKey || DEFAULT_API_SETTINGS.pinConsumerKey,
-        pinConsumerSecret: parsed.pinConsumerSecret || DEFAULT_API_SETTINGS.pinConsumerSecret,
-        officeConsumerKey: parsed.officeConsumerKey || DEFAULT_API_SETTINGS.officeConsumerKey,
-        officeConsumerSecret: parsed.officeConsumerSecret || DEFAULT_API_SETTINGS.officeConsumerSecret,
+        mode: parsed.mode === 'sandbox' ? 'sandbox' : 'live',
         domain: parsed.domain || DEFAULT_API_SETTINGS.domain,
-        appUrl: parsed.appUrl || DEFAULT_API_SETTINGS.appUrl,
+        appUrl: parsed.appUrl || '',
       };
     }
   } catch (e) {
@@ -64,14 +58,24 @@ export function getStoredApiSettings(): ApiSettings {
 
 export function saveApiSettings(settings: ApiSettings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    const sanitized: ApiSettings = {
+      ...DEFAULT_API_SETTINGS,
+      mode: settings.mode === 'sandbox' ? 'sandbox' : 'live',
+      domain: settings.domain,
+      appUrl: settings.appUrl,
+    };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized));
   } catch (e) {
     console.error('Failed to save settings to localStorage', e);
   }
 }
 
-async function handleApiResponse<T>(response: Response): Promise<T> {
+async function handleApiResponse<T extends { _sessionToken?: string }>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
+
+  if (data._sessionToken) {
+    setStoredSessionToken(data._sessionToken);
+  }
 
   if (response.status === 401 || data.error === 'AUTH_REQUIRED') {
     throw new KraAuthRequiredError(data.message);
@@ -110,8 +114,6 @@ export async function lookupIdToPin(
       idNumber: idNumber.trim(),
       taxpayerType,
       mode: currentSettings.mode,
-      consumerKey: currentSettings.idConsumerKey,
-      consumerSecret: currentSettings.idConsumerSecret,
     }),
   });
 
@@ -135,8 +137,6 @@ export async function verifyKraPin(
     body: JSON.stringify({
       pin: cleanPin,
       mode: currentSettings.mode,
-      consumerKey: currentSettings.pinConsumerKey,
-      consumerSecret: currentSettings.pinConsumerSecret,
     }),
   });
 

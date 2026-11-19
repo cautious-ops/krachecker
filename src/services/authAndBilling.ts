@@ -29,9 +29,12 @@ export function getAuthHeaders(): Record<string, string> {
 }
 
 export async function fetchPublicAuthConfig(): Promise<PublicAuthConfig> {
-  const res = await fetch('/api/auth/config');
+  const params = new URLSearchParams({
+    origin: window.location.origin,
+  });
+  const res = await fetch(`/api/auth/config?${params.toString()}`);
   if (!res.ok) {
-    throw new Error('Failed to load authentication & billing configuration.');
+    throw new Error('Failed to load login & billing configuration.');
   }
   return res.json();
 }
@@ -51,7 +54,11 @@ export async function fetchCurrentSession(): Promise<{
   if (!res.ok) {
     return { authenticated: false, user: null, credits: null, transactions: [] };
   }
-  return res.json();
+  const data = await res.json();
+  if (data._sessionToken) {
+    setStoredSessionToken(data._sessionToken);
+  }
+  return data;
 }
 
 export async function getAuth0AuthorizeUrl(promptLogin = false): Promise<{
@@ -70,8 +77,8 @@ export async function getAuth0AuthorizeUrl(promptLogin = false): Promise<{
   if (!res.ok) {
     return {
       redirectUri: data.redirectUri || `${window.location.origin}/auth/callback`,
-      error: data.error || 'AUTH0_ERROR',
-      message: data.message || 'Unable to generate Auth0 login URL.',
+      error: data.error || 'LOGIN_ERROR',
+      message: data.message || 'Unable to generate login URL.',
     };
   }
   return data;
@@ -159,6 +166,7 @@ export async function verifyPaystackPayment(reference: string): Promise<{
   purchaseType?: 'checks' | 'site_license';
   checksAdded?: number;
   transaction?: PaymentTransaction;
+  _sessionToken?: string;
   guestToken?: string;
   user?: AuthUser | null;
   credits?: CreditsSummary | null;
@@ -180,6 +188,9 @@ export async function verifyPaystackPayment(reference: string): Promise<{
     const err: any = new Error(data.message || data.error || 'Payment verification failed.');
     err.code = data.error;
     throw err;
+  }
+  if (data._sessionToken) {
+    setStoredSessionToken(data._sessionToken);
   }
   return data;
 }
